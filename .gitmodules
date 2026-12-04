@@ -1,0 +1,3 @@
+[submodule "event_tools/site/rules"]
+	path = event_tools/site/rules
+	url = https://github.com/f1tenth/roboracer_rules.git
