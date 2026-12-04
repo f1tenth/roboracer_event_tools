@@ -1,0 +1,47 @@
+[project]
+name = "roboracer-event-tools"
+version = "0.1.0"
+description = "Event-management tools for Roboracer races: site builder, Event Manager, bracket"
+requires-python = ">=3.11"
+dependencies = [
+    "jinja2>=3.1",
+    "markdown-it-py>=3.0",
+    "openpyxl>=3.1",
+    "pandas>=2.2",
+    "pillow>=10.0",
+    # Only `event-tools convert` needs it, to read today's gallery.yml.
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+event-tools = "event_tools.cli:main"
+
+[dependency-groups]
+# Only for the track planning tools:  uv run --group tracks ...
+tracks = [
+    "matplotlib>=3.9",
+    "scipy>=1.13",
+]
+dev = [
+    "pytest>=8.0",
+    "beautifulsoup4>=4.12",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["event_tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Each package has its own folder under tests/; importlib mode lets test files in
+# different folders share a name. A sourced ROS 2 setup puts its own Python packages
+# on PYTHONPATH, and their pytest plugins fail to load here, so they are switched off.
+addopts = [
+    "--import-mode=importlib",
+    "-p", "no:launch_testing", "-p", "no:launch_ros", "-p", "no:ament_copyright",
+    "-p", "no:ament_flake8", "-p", "no:ament_lint", "-p", "no:ament_pep257",
+    "-p", "no:ament_xmllint",
+]

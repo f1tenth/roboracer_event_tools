@@ -1,0 +1,104 @@
+{
+  "format_version": 1,
+  "event": {
+    "conference_name": "CONF",
+    "conference_full_name": "Conference Full Name",
+    "year": "2027",
+    "race_number": "Nth",
+    "conference_dates": "Month Day - Day",
+    "conference_url": "",
+    "conference_logo": "",
+    "banner_logo_scale": 1.0,
+    "venue_name": "Venue Name",
+    "location": "City, Country",
+    "venue_url": "",
+    "contact_email": "contact@roboracer.ai",
+    "domain": ""
+  },
+  "home": {
+    "format_text": "{{ conference }} will host an in-person competition in the form of the {{ race_number }} Roboracer Autonomous Racing Competition. Each team brings its own Roboracer car and writes the software for it. The teams have access to a detailed build manual and can use open-source software that helps them get started with the car. The organizers provide the race setup (rules, submissions, guidelines), the track, and related infrastructure and organize the race itself. Teams first take part in a qualification session to determine seeding: a time trial in which they must show that they can finish laps without colliding with the track bounds. Afterwards, teams race head-to-head with their autonomous driving algorithms. Since vehicles and hardware are standardized, teams must develop robust perception, planning, and control algorithms that can deal with the uncertainties of a new track and new competitors.",
+    "sponsors": []
+  },
+  "dates": {
+    "race_day": "2027-06-01",
+    "offsets": {
+      "qualification": -1,
+      "team_training": -2,
+      "track_setup": -3,
+      "orientation_2": -38,
+      "registration_closes": -40,
+      "orientation_1": -66,
+      "registration_open": -113
+    }
+  },
+  "competition_days": {
+    "track_setup": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "team_training": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "qualification": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "race": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    }
+  },
+  "orientation_1": {
+    "description": "Roboracer Orientation 1 ( Competition Rules overview )",
+    "date_override": "",
+    "time_display": "11:00AM - 12:00PM ET",
+    "zoom_link": "",
+    "slides_link": "",
+    "video_link": ""
+  },
+  "orientation_2": {
+    "description": "Roboracer Orientation 2 ( Track set up, Track overview for in-person competition, Teams Training )",
+    "date_override": "",
+    "time_display": "11:00AM - 12:00PM ET",
+    "zoom_link": "",
+    "slides_link": "",
+    "video_link": ""
+  },
+  "registration": {
+    "status": "closed",
+    "form_link": "",
+    "video_demo_form_link": "",
+    "hardware_list_form_link": "",
+    "open_date_override": "",
+    "close_date_override": "",
+    "fee_note": "",
+    "show_participants": true
+  },
+  "sim_racing": {
+    "enabled": false,
+    "edition": "",
+    "website_url": "",
+    "registration_url": ""
+  },
+  "results": {
+    "show_placeholder": true,
+    "placeholder_text": "Results will be posted after the competition.",
+    "time_trial_sheet_link": "",
+    "intro_text": ""
+  },
+  "resources": {
+    "extra_markdown": ""
+  },
+  "organizers": [],
+  "schedule": {
+    "timezone_label": "ET",
+    "group_size": 4,
+    "groups": {},
+    "days": []
+  }
+}

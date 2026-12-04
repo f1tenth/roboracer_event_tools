@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Sites built from the bundled events (they are always built into a temporary
+# folder, but a stray `event-tools build` in place must not be committed)
+/examples/*/docs/
+/starter/docs/
+
+# Names and emails of participants never enter the toolkit
+private/
+
+.DS_Store

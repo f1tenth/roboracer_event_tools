@@ -1,0 +1,2 @@
+#!/bin/sh
+exec uv --directory "$(dirname "$0")" run --project roboracer_event_tools event-tools "$@"

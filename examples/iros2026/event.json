@@ -1,0 +1,196 @@
+{
+  "format_version": 1,
+  "event": {
+    "conference_name": "IROS",
+    "conference_full_name": "IEEE/RSJ International Conference on Intelligent Robots and Systems",
+    "year": "2026",
+    "race_number": "31st",
+    "conference_dates": "September 27th - 30th",
+    "conference_url": "https://2026.ieee-iros.org",
+    "conference_logo": "images/IROS.png",
+    "banner_logo_scale": 1.0,
+    "venue_name": "David L. Lawrence Convention Center",
+    "location": "Pittsburgh, PA, United States",
+    "venue_url": "https://www.pittsburghcc.com/",
+    "contact_email": "contact@roboracer.ai",
+    "domain": "iros2026-race.roboracer.ai"
+  },
+  "home": {
+    "format_text": "{{ conference }} will host an in-person competition in the form of the {{ race_number }} Roboracer Autonomous Racing Competition. The main focus of the {{ race_number }} Roboracer Autonomous Racing Competition is an in-person competition with physical cars. Each team will bring their own Roboracer car and write the software for their car. The teams have access to a detailed build manual and can use open-source software that helps them get started with the car. The organizers provide the race setup (rules, submissions, guidelines), the track, and related infrastructure and organize the race itself. For the competition, teams first take part in a qualification session in order to determine seeding. In the qualification session, teams compete in a time trial where they need to demonstrate that they are able to finish laps without colliding with the track bounds at run time. Afterwards, teams compete in a multi-car (4-car) knockout tournament in an intense battle with their autonomous driving algorithms. Since vehicles and hardware are standardized, teams must develop robust perception, planning, and control algorithms that can deal with the uncertainties of a new track and new competitors. The Racing Competition phase pits competitors against each other on the same track.",
+    "sponsors": [
+      {
+        "name": "TIER IV",
+        "logo": "images/sponsors/tierIV.png",
+        "url": "https://tier4.co.jp/en/"
+      },
+      {
+        "name": "Autoware",
+        "logo": "images/sponsors/autoware.png",
+        "url": "https://autoware.org/"
+      }
+    ]
+  },
+  "dates": {
+    "race_day": "2026-09-30",
+    "offsets": {
+      "qualification": -1,
+      "team_training": -2,
+      "track_setup": -3,
+      "orientation_2": -14,
+      "registration_closes": -18,
+      "orientation_1": -35,
+      "registration_open": -113
+    }
+  },
+  "competition_days": {
+    "track_setup": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "team_training": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "qualification": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    },
+    "race": {
+      "enabled": true,
+      "date_override": "",
+      "time_display": ""
+    }
+  },
+  "orientation_1": {
+    "description": "RoboRacer Orientation 1 (competition rules overview)",
+    "date_override": "",
+    "time_display": "11:00 AM - 12:00 PM ET",
+    "zoom_link": "",
+    "slides_link": "https://drive.google.com/drive/folders/1GnYVaX4jpJfuJDPgNH46nVT2bPhg3V3K?usp=sharing",
+    "video_link": "https://drive.google.com/drive/folders/1GnYVaX4jpJfuJDPgNH46nVT2bPhg3V3K?usp=sharing"
+  },
+  "orientation_2": {
+    "description": "RoboRacer Orientation 2 (venue walkthrough, track and surface overview, run-of-show)",
+    "date_override": "",
+    "time_display": "3:00 PM - 4:00 PM ET",
+    "zoom_link": "",
+    "slides_link": "https://drive.google.com/drive/folders/1GnYVaX4jpJfuJDPgNH46nVT2bPhg3V3K?usp=sharing",
+    "video_link": "https://drive.google.com/drive/folders/1GnYVaX4jpJfuJDPgNH46nVT2bPhg3V3K?usp=sharing"
+  },
+  "registration": {
+    "status": "closed",
+    "form_link": "https://forms.gle/nhDytwxKEy4EpUHa6",
+    "video_demo_form_link": "https://forms.gle/uRoVUoV2ihu6PQuK8",
+    "hardware_list_form_link": "https://forms.gle/K4FCnzAVb3kbEF4KA",
+    "open_date_override": "August 11th",
+    "close_date_override": "September 18th",
+    "fee_note": "With the discount code emailed to registered teams, the IROS rate is $300 per person; the first 10 teams present at the competition receive a $500 subsidy.",
+    "show_participants": false
+  },
+  "sim_racing": {
+    "enabled": true,
+    "edition": "6th",
+    "website_url": "https://autodrive-ecosystem.github.io/competitions/roboracer-sim-racing-iros-2026/",
+    "registration_url": "https://forms.gle/MiuoSMYQ4z6QACLS6"
+  },
+  "results": {
+    "show_placeholder": false,
+    "placeholder_text": "Results will be posted after the competition.",
+    "time_trial_sheet_link": "",
+    "intro_text": "Nine teams raced in the 4-car head-to-head knockout at IROS 2026 in Pittsburgh. Congratulations to **CarBonara**, winners of the 31st RoboRacer Autonomous Racing Competition, and thank you to every team that took part."
+  },
+  "resources": {
+    "extra_markdown": "- [Setting up f1tenth_gym_ros with 4 cars](multi_car_sim.html)\n- <details><summary style=\"display:list-item;cursor:pointer;\"><strong>Track Layout</strong> (click to preview) - download map: <a href=\"maps/IROS2026.png\" download>PNG</a> | <a href=\"maps/IROS2026.yaml\" download>YAML</a></summary><img src=\"maps/IROS2026.png\" alt=\"IROS 2026 track map\" style=\"max-width:100%;margin-top:0.5em;border:1px solid #ccc;\"></details>"
+  },
+  "organizers": [
+    {
+      "name": "Rahul Mangharam",
+      "image": "images/organizers/rahul.jpeg",
+      "profile_url": "https://www.seas.upenn.edu/~rahulm/",
+      "title": "Associate Professor",
+      "department": "Department of Electrical and Systems Engineering",
+      "institution": "University of Pennsylvania"
+    },
+    {
+      "name": "Venkat Krovi",
+      "image": "images/organizers/venkat.jpeg",
+      "profile_url": "https://www.clemson.edu/cecas/departments/automotive-engineering/people/Venkat%20Krovi.html",
+      "title": "Michelin Chair Professor",
+      "department": "Department of Automotive Engineering",
+      "institution": "Clemson University"
+    },
+    {
+      "name": "Ahmad Amine",
+      "image": "images/organizers/Ahmad.jpg",
+      "profile_url": "https://ahmadamine998.github.io/",
+      "title": "Ph.D. Candidate",
+      "department": "Department of Electrical and Systems Engineering",
+      "institution": "University of Pennsylvania"
+    },
+    {
+      "name": "Chinmay Samak",
+      "image": "images/organizers/Chinmay_Samak.jpg",
+      "profile_url": "mailto:csamak@clemson.edu",
+      "title": "Ph.D. Candidate",
+      "department": "Department of Automotive Engineering",
+      "institution": "Clemson University - ICAR"
+    },
+    {
+      "name": "Tanmay Samak",
+      "image": "images/organizers/Tanmay_Samak.jpg",
+      "profile_url": "mailto:tsamak@clemson.edu",
+      "title": "Ph.D. Candidate",
+      "department": "Department of Automotive Engineering",
+      "institution": "Clemson University - ICAR"
+    },
+    {
+      "name": "Cedric Hollande",
+      "image": "images/organizers/cedric.jpg",
+      "profile_url": "https://cedrichollande.com/",
+      "title": "Researcher",
+      "department": "Department of Electrical and Systems Engineering",
+      "institution": "University of Pennsylvania"
+    },
+    {
+      "name": "Amr El-Wakeel",
+      "image": "images/organizers/AmrElWakeel-290x290.jpg",
+      "profile_url": "https://directory.statler.wvu.edu/faculty-staff-directory/amr-el-wakeel",
+      "title": "Assistant Professor",
+      "department": "Lane Department of Computer Science and Electrical Engineering",
+      "institution": "West Virginia University"
+    },
+    {
+      "name": "Mohamed Elgouhary",
+      "image": "images/organizers/Mohamed.jpeg",
+      "profile_url": "https://www.linkedin.com/in/elgouhary-ai",
+      "title": "Graduate Research Assistant",
+      "department": "LCSEELane Department of Computer Science and Electrical Engineering",
+      "institution": "West Virginia University"
+    },
+    {
+      "name": "John M. Dolan",
+      "image": "images/organizers/john-dolan-cmu.jpg",
+      "profile_url": "https://www.ri.cmu.edu/ri-faculty/john-m-dolan/",
+      "title": "Principal Systems Scientist",
+      "department": "Robotics Institute",
+      "institution": "Carnegie Mellon University"
+    },
+    {
+      "name": "Wenshan Wang",
+      "image": "images/organizers/WenshanWang.jpeg",
+      "profile_url": "https://www.ri.cmu.edu/ri-faculty/wenshan-wang/",
+      "title": "Systems Scientist",
+      "department": "Robotics Institute",
+      "institution": "Carnegie Mellon University"
+    }
+  ],
+  "schedule": {
+    "timezone_label": "ET",
+    "group_size": 4,
+    "groups": {},
+    "days": []
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "teams": [
+    {
+      "id": "carbonara",
+      "name": "CarBonara",
+      "affiliation": "",
+      "members": ["Aniket Datar", "Francesco Cancelliere", "Alexandyr"]
+    },
+    {
+      "id": "fireball",
+      "name": "Fireball",
+      "affiliation": "",
+      "members": ["Aniket Datar", "Francesco Cancelliere", "Alexandyr"]
+    },
+    {
+      "id": "mountaineers 1",
+      "name": "Mountaineers 1",
+      "affiliation": "",
+      "members": ["Evan Anderson", "Blake Buskirk", "Andrew Sarver", "Mohamed Elgouhary"]
+    },
+    {
+      "id": "team 3",
+      "name": "Team 3",
+      "affiliation": "",
+      "members": ["Avani Narula", "Ethan Sanchez"]
+    },
+    {
+      "id": "mountaineers 2",
+      "name": "Mountaineers 2",
+      "affiliation": "",
+      "members": ["Evan Anderson", "Blake Buskirk", "Andrew Sarver", "Mohamed Elgouhary"]
+    },
+    {
+      "id": "tartan racing",
+      "name": "Tartan Racing",
+      "affiliation": "",
+      "members": ["Dhruv Jaiswal", "Johnny Tian"]
+    },
+    {
+      "id": "slip stream",
+      "name": "Slip Stream",
+      "affiliation": "",
+      "members": ["Mann Bhanushali", "Jilu Wang"]
+    },
+    {
+      "id": "unics",
+      "name": "UNICS",
+      "affiliation": "",
+      "members": ["Sohom Sen", "Zhihao Ren", "Mateusz Gawel", "Daniel Qu", "Ziqian Zheng", "Daniel Choi"]
+    },
+    {
+      "id": "boiler autonomy",
+      "name": "Boiler Autonomy",
+      "affiliation": "",
+      "members": ["Jayesh Milind Fasate"]
+    }
+  ]
+}

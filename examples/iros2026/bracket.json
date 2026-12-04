@@ -1,0 +1,74 @@
+{
+  "format": {
+    "cars": 4,
+    "uneven": "topup",
+    "lfHeats": 4,
+    "gfHeats": 4,
+    "points": [3, 2, 1, 0]
+  },
+  "seeds": ["team 3", "carbonara", "mountaineers 1", "tartan racing", "mountaineers 2", "fireball", "slip stream", "boiler autonomy", "unics"],
+  "scores": {
+    "team 3": 18,
+    "carbonara": 15,
+    "mountaineers 1": 15,
+    "tartan racing": 10,
+    "mountaineers 2": 8,
+    "fireball": 7,
+    "slip stream": 6,
+    "boiler autonomy": 5,
+    "unics": 2
+  },
+  "structure": null,
+  "order": null,
+  "timing": {
+    "date": "Wednesday 30/09/2026",
+    "start": "10:00",
+    "raceMin": 15,
+    "heatMin": 15,
+    "clock": "24",
+    "breaks": []
+  },
+  "results_source": {
+    "csv_url": "",
+    "refresh_seconds": 60,
+    "frozen": true
+  },
+  "results": {
+    "A": [
+      ["carbonara", "fireball", "mountaineers 2", "unics"]
+    ],
+    "B": [
+      ["slip stream", "mountaineers 1", "tartan racing", "boiler autonomy"]
+    ],
+    "C": [
+      ["fireball", "mountaineers 1", "mountaineers 2", "tartan racing"]
+    ],
+    "D": [
+      ["carbonara", "mountaineers 2", "slip stream", "team 3"]
+    ],
+    "G": [
+      ["team 3", "tartan racing", "unics", "boiler autonomy"]
+    ],
+    "E": [
+      ["mountaineers 1", "fireball", "slip stream", "mountaineers 2"]
+    ],
+    "H": [
+      ["team 3", "mountaineers 2", "tartan racing", "unics"]
+    ],
+    "F": [
+      ["fireball", "carbonara", "mountaineers 1", "slip stream"]
+    ],
+    "I": [
+      ["team 3", "mountaineers 2", "tartan racing", "slip stream"],
+      ["team 3", "tartan racing", "slip stream", "mountaineers 2"],
+      ["team 3", "mountaineers 2", "tartan racing", "slip stream"],
+      ["team 3", "mountaineers 2", "tartan racing", "slip stream"]
+    ],
+    "J": [
+      ["team 3", "fireball", "carbonara", "mountaineers 1"],
+      ["carbonara", "fireball", "mountaineers 1", "team 3"],
+      ["carbonara", "fireball", "mountaineers 1", "team 3"],
+      ["carbonara", "fireball", "mountaineers 1", "team 3"]
+    ]
+  }
+}
