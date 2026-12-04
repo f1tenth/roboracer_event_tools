@@ -1,0 +1,214 @@
+<!DOCTYPE HTML>
+<!--
+	Massively by HTML5 UP
+	html5up.net | @ajlkn
+	Free for personal and commercial use under the CCA 3.0 license (html5up.net/license)
+-->
+<!-- NEW RACE CHANGE HERE-->
+<html>
+
+<head>
+	<title>Roboracer IROS 2026 | Multi-Car Simulation</title>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+	<link rel="stylesheet" href="/assets/css/main.css" />
+	<noscript>
+		<link rel="stylesheet" href="/assets/css/noscript.css" />
+	</noscript>
+</head>
+
+<body class="is-preload">
+
+	<!-- Wrapper -->
+	<div id="wrapper">
+
+		<!-- Header -->
+		<header id="header">
+			<a href="/index.html" class="logo">Multi-Car Simulation</a>
+		</header>
+
+		<!-- Nav -->
+		<nav id="nav">
+			<ul class="links">
+				<li >
+                    <a href="/index.html">About</a>
+                </li>
+				<li >
+                    <a href="/timeline.html">Timeline</a>
+                </li>
+				<li >
+                    <a href="/race_schedule.html">Schedule</a>
+                </li>
+				<li class="active" >
+                    <a href="/race_resources.html">Race Resources</a>
+                </li>
+				<li >
+                    <a href="/roboracer_resources.html">Getting Started</a>
+                </li>
+				<li >
+                    <a href="/registration.html">Registration</a>
+                </li>
+				<li >
+                    <a href="/results.html">Results</a>
+                </li>
+				<li >
+                    <a href="/photos.html">Photos</a>
+                </li>
+			</ul>
+			<ul class="icons">
+                <li>
+                    <a href="https://x.com/RoboRacerAi" class="icon brands alt fa-twitter">
+                        <span class="label">Twitter</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="https://roboracer.ai/" class="icon solid solo fa-home">
+                        <span class="label">Website</span>
+                    </a>
+                </li>
+                <li><a href="mailto:contact@roboracer.ai" class="icon solid solo fa-envelope"><span
+						class="label">Email</span></a></li>
+                <li>
+                    <a href="https://join.slack.com/t/robo-racer/shared_invite/zt-2sfu4qr7p-3oe27mCnH98muwRR9uEAbg" class="icon brands alt fa-slack">
+                        <span class="label">Slack</span>
+                    </a>
+                </li>
+                <li>
+                    <a href="https://github.com/f1tenth" class="icon brands alt fa-github">
+                        <span class="label">GitHub</span>
+                    </a>
+                </li>
+			</ul>
+		</nav>
+
+		<div id="main">
+
+			<!-- Post -->
+			<section class="post">
+				
+				<header class="post">
+					<center>
+						<h2>Setting up f1tenth_gym_ros with 4 cars</h2>
+					</center>
+				</header>
+				
+				<p>Multi-car events race up to four cars on the track at the same time, so it is worth practising against
+more than one opponent well before you travel. The simulator has moved to ROS 2 Jazzy: multi-car
+support is on the <a href="https://github.com/f1tenth/f1tenth_gym_ros/tree/dev-jazzy"><code class="language-plaintext highlighter-rouge">dev-jazzy</code> branch of f1tenth_gym_ros</a>,
+which runs the <a href="https://github.com/f1tenth/f1tenth_gym/tree/dev-jax"><code class="language-plaintext highlighter-rouge">dev-jax</code> branch of f1tenth_gym</a>,
+the JAX rewrite of the gym. Still on Ubuntu 22.04 / ROS 2 Humble? Use the <code class="language-plaintext highlighter-rouge">dev-humble</code> branches
+of both repositories instead; everything below applies, except that the launch argument there is
+still spelled <code class="language-plaintext highlighter-rouge">num_agent</code>.</p>
+
+<video src="images/Roboracer/four_car_sim.mp4" poster="images/Roboracer/four_car_sim.jpg" autoplay="" muted="" loop="" playsinline="" controls="" preload="metadata" style="width: 100%; max-width: 900px; height: auto; display: block; margin: 1em auto 2em;">
+	Your browser does not support embedded video.
+	<a href="images/Roboracer/four_car_sim.mp4">Download the clip</a> instead.
+</video>
+
+<h3 id="installing">Installing</h3>
+
+<p>The bridge needs Ubuntu 24.04 with ROS 2 Jazzy (natively, recommended) or Docker with
+<a href="https://app.foxglove.dev">Foxglove</a> in your browser. The gym lives inside the bridge’s clone and is
+installed into a virtual environment that can see the system ROS packages:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>mkdir -p ~/sim_ws/src &amp;&amp; cd ~/sim_ws/src
+git clone -b dev-jazzy https://github.com/f1tenth/f1tenth_gym_ros.git
+git clone -b dev-jax https://github.com/f1tenth/f1tenth_gym.git f1tenth_gym_ros/f1tenth_gym
+python3 -m venv --system-site-packages ~/sim_ws/.venv &amp;&amp; source ~/sim_ws/.venv/bin/activate
+pip install -e ~/sim_ws/src/f1tenth_gym_ros/f1tenth_gym
+cd ~/sim_ws &amp;&amp; rosdep install -i --from-path src --rosdistro jazzy -y &amp;&amp; colcon build --symlink-install
+</code></pre></div></div>
+
+<p>The <a href="https://github.com/f1tenth/f1tenth_gym_ros/tree/dev-jazzy#installation">README</a> has the
+complete step-by-step list (system packages, the Docker route, a FAQ for the usual errors).</p>
+
+<h3 id="number-of-cars">Number of cars</h3>
+
+<p>Set the number of cars with <code class="language-plaintext highlighter-rouge">num_agents</code>, either in <code class="language-plaintext highlighter-rouge">config/sim.yaml</code> or directly at launch:</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>ros2 launch f1tenth_gym_ros gym_bridge_launch.py num_agents:=4
+</code></pre></div></div>
+
+<p>Note the plural: the old <code class="language-plaintext highlighter-rouge">num_agent</code> spelling is refused at launch with a message rather than
+silently running a single car.</p>
+
+<h3 id="driving-the-opponents">Driving the opponents</h3>
+
+<p>The first car is the ego, the rest are opponents. Each opponent gets its own topics
+(<code class="language-plaintext highlighter-rouge">/opp_drive</code>, <code class="language-plaintext highlighter-rouge">/opp_drive2</code>, <code class="language-plaintext highlighter-rouge">/opp_drive3</code>, and likewise <code class="language-plaintext highlighter-rouge">/opp_scan</code>, <code class="language-plaintext highlighter-rouge">/opp_scan2</code>, …,
+<code class="language-plaintext highlighter-rouge">/opp_racecar/odom</code>, <code class="language-plaintext highlighter-rouge">/opp_racecar2/odom</code>, …), and <strong>a car only moves when you publish to its
+drive topic</strong> — an opponent you never command will simply sit on the grid. Every car also
+publishes <code class="language-plaintext highlighter-rouge">collision</code>, <code class="language-plaintext highlighter-rouge">lap_count</code> and <code class="language-plaintext highlighter-rouge">lap_time</code> topics under its namespace, so you can score a
+practice race without any extra tooling.</p>
+
+<h3 id="start-poses">Start poses</h3>
+
+<p>Every car needs a start pose in the config (<code class="language-plaintext highlighter-rouge">sx1</code>/<code class="language-plaintext highlighter-rouge">sy1</code>/<code class="language-plaintext highlighter-rouge">stheta1</code>, …); the bridge refuses to
+start and names the missing parameters otherwise. The shipped <code class="language-plaintext highlighter-rouge">sim.yaml</code> lines up eight cars on
+the Levine map, so anything up to <code class="language-plaintext highlighter-rouge">num_agents:=8</code> works out of the box. Poses refer to
+<code class="language-plaintext highlighter-rouge">base_link</code>, the rear axle, as on the real car.</p>
+
+<h3 id="visualisation">Visualisation</h3>
+
+<p>Foxglove opens automatically in the browser (<code class="language-plaintext highlighter-rouge">open_foxglove:=false</code> to stop that, e.g. in a
+container). The shipped layout <code class="language-plaintext highlighter-rouge">config/foxglove/gym_bridge_foxglove.json</code> draws all eight cars
+plus a lap counter and lap timer for the ego. RViz still works with <code class="language-plaintext highlighter-rouge">config/rviz/gym_bridge.rviz</code>.</p>
+
+<h3 id="training-with-reinforcement-learning">Training with reinforcement learning</h3>
+
+<p>For learning-based approaches, use <code class="language-plaintext highlighter-rouge">f1tenth_gym</code> on <code class="language-plaintext highlighter-rouge">dev-jax</code> directly, without ROS. It is
+natively multi-agent (<code class="language-plaintext highlighter-rouge">step</code> takes a <code class="language-plaintext highlighter-rouge">(num_agents, 2)</code> action array), runs its physics in JAX and
+batches many environments on a GPU, and ships a PureJaxRL-style PPO example
+(<code class="language-plaintext highlighter-rouge">examples/jax_ppo_training.py</code>). Gymnasium wrappers flatten it to the single-agent <code class="language-plaintext highlighter-rouge">Box</code> spaces
+that Stable-Baselines3 and CleanRL expect, with an optional SBX adapter.</p>
+
+<div class="language-plaintext highlighter-rouge"><div class="highlight"><pre class="highlight"><code>git clone -b dev-jax https://github.com/f1tenth/f1tenth_gym.git &amp;&amp; cd f1tenth_gym
+uv sync --frozen            # add --no-group gpu on a machine without CUDA
+uv run python examples/waypoint_follow.py
+</code></pre></div></div>
+
+<p>The <a href="https://f1tenth-gym.readthedocs.io/en/latest/rl.html">RL guide</a> covers the batch API and the
+wrappers. Note that the ROS bridge pins its physics to the CPU; a GPU only matters for your own
+training code.</p>
+
+<h3 id="full-documentation">Full documentation</h3>
+
+<ul>
+  <li><a href="https://github.com/f1tenth/f1tenth_gym_ros/tree/dev-jazzy#readme">f1tenth_gym_ros README (<code class="language-plaintext highlighter-rouge">dev-jazzy</code>)</a></li>
+  <li><a href="https://github.com/f1tenth/f1tenth_gym/tree/dev-jax#readme">f1tenth_gym README (<code class="language-plaintext highlighter-rouge">dev-jax</code>)</a> and
+<a href="https://f1tenth-gym.readthedocs.io/en/latest/">documentation</a></li>
+  <li>On the car itself, the matching driver stack is the
+<a href="https://github.com/f1tenth/f1tenth_system/tree/jazzy-devel"><code class="language-plaintext highlighter-rouge">jazzy-devel</code> branch of f1tenth_system</a>.</li>
+</ul>
+
+<p>Bugs or problems with any of them: please open a GitHub issue on the repository concerned.</p>
+
+			</section>
+
+
+			<!-- Copyright -->
+			<div id="copyright">
+				<ul>
+					<li>&copy;
+						<script>
+							document.write("Copyright " + new Date().getFullYear() + " ROBORACER Foundation");
+						</script>
+					</li>
+					<li>Design: <a href="https://html5up.net">HTML5 UP</a></li>
+				</ul>
+			</div>
+
+		</div>
+
+		<!-- Scripts -->
+		<script src="/assets/js/jquery.min.js"></script>
+		<script src="/assets/js/jquery.scrollex.min.js"></script>
+		<script src="/assets/js/jquery.scrolly.min.js"></script>
+		<script src="/assets/js/browser.min.js"></script>
+		<script src="/assets/js/breakpoints.min.js"></script>
+		<script src="/assets/js/util.js"></script>
+		<script src="/assets/js/main.js"></script>
+
+</body>
+
+</html>
