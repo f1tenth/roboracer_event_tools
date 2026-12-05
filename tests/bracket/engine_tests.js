@@ -368,27 +368,42 @@
     assertEq(D.res.info.I.heats.map(function (h) { return h.complete; }), [true, false, false, true], 'losers final heats');
   });
 
-  /* 3. The last row that passes every check wins. */
-  check('read_sheet_last_valid_row_wins', function () {
+  /* 3. For one heat, the last complete row is the one that counts; the cars check then
+   * applies to it, and an earlier row never takes its place. */
+  check('read_sheet_last_complete_row_counts', function () {
     var x = irosCtx();
     var csv = x.head + rowsOf(x.s, ['A', 'B']) +
-      'C,,1,Fireball,Mountaineers 1,UNICS,Tartan Racing\n' +                    /* row 4: UNICS is not in C */
+      'C,,1,Fireball,Mountaineers 1,UNICS,Tartan Racing\n' +                    /* row 4: replaced */
       'C,,1,Fireball,Mountaineers 1,Mountaineers 2,Tartan Racing\n' +           /* row 5: the correction */
-      'D,,1,Nobody,Mountaineers 2,Slip Stream,Team 3\n' +                       /* row 6: invalid first copy */
+      'D,,1,Nobody,Mountaineers 2,Slip Stream,Team 3\n' +                       /* row 6: not complete (unknown team) */
       'D,,1,CarBonara,Mountaineers 2,Slip Stream,Team 3\n' +                    /* row 7: counts */
       'G,,1,Team 3,Tartan Racing,UNICS,Boiler Autonomy\n' +                     /* row 8: replaced */
-      'G,,1,Team 3,Tartan Racing,Boiler Autonomy,UNICS\n';                      /* row 9: wins */
+      'G,,1,Team 3,Tartan Racing,Boiler Autonomy,UNICS\n' +                     /* row 9: counts */
+      'G,,1,Team 3,Tartan Racing,,\n';                                          /* row 10: not complete */
     var rep = RRBracket.readSheet(csv, x.ctx);
     assertEq(rep.error, null, 'error');
     assertSame(rep.results.C, [{ fireball: 1, 'mountaineers 1': 2, 'mountaineers 2': 3, 'tartan racing': 4 }], 'race C from the correction');
-    assertSame(rep.results.D[0].carbonara, 1, 'race D from the second copy');
-    assertSame(rep.results.G, [{ 'team 3': 1, 'tartan racing': 2, 'boiler autonomy': 3, unics: 4 }], 'race G from the last row');
+    assertSame(rep.results.D[0].carbonara, 1, 'race D from the complete row');
+    assertSame(rep.results.G, [{ 'team 3': 1, 'tartan racing': 2, 'boiler autonomy': 3, unics: 4 }], 'race G from its last complete row');
     var why = {};
     rep.dropped.forEach(function (d) { why[d.row] = d.reason; });
-    assertEq(Object.keys(why).sort(), ['4', '6', '8'], 'dropped rows');
-    assert(/is not in race C/.test(why[4]), why[4]);
+    assertEq(Object.keys(why).sort(), ['10', '4', '6', '8'], 'dropped rows');
+    assertEq([why[4], why[8]], ['Replaced by row 5.', 'Replaced by row 9.'], 'replaced rows');
     assert(/is not a team/.test(why[6]), why[6]);
-    assertEq(why[8], 'Replaced by row 9.', 'replaced row');
+    assert(/Not complete/.test(why[10]), why[10]);
+    assertEq(rep.held, [], 'nothing held back');
+
+    /* A later complete row naming a team that is not in race A: race A has no result, the
+     * earlier correct row does not come back, and the races after A wait. */
+    csv = x.head + rowsOf(x.s, ['A', 'B']) + 'A,,1,CarBonara,Fireball,Mountaineers 2,Tartan Racing\n';
+    rep = RRBracket.readSheet(csv, x.ctx);
+    assertEq(rep.error, null, 'error');
+    assertEq(Object.keys(rep.results), ['B'], 'races counted');
+    assertEq(rep.held.map(function (d) { return [d.race, d.heat, d.row]; }), [['A', 1, 4]], 'held heats');
+    assertEq(rep.held[0].reason, '"Tartan Racing" is not in race A.', 'reason');
+    why = {};
+    rep.dropped.forEach(function (d) { why[d.row] = d.reason; });
+    assertEq([why[2], why[4]], ['Replaced by row 4.', '"Tartan Racing" is not in race A.'], 'check view rows');
   });
 
   /* 8. The header row and reads that must fail. */

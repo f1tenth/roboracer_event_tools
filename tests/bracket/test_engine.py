@@ -16,7 +16,7 @@ CASES = [
     "h2h_level_then_wins", "h2h_level_then_seconds", "h2h_level_then_seed_then_slot",
     "non_entrant_results_cleared", "class_preset_14_teams", "structure_code", "csv_parser",
     "csv_url", "read_sheet", "to_state", "generate_valid_7_and_8_cars", "read_sheet_sheet_names",
-    "stored_heats_vetted_one_by_one", "read_sheet_last_valid_row_wins", "read_sheet_header_rules",
+    "stored_heats_vetted_one_by_one", "read_sheet_last_complete_row_counts", "read_sheet_header_rules",
     "read_sheet_html_answer", "refresh_clamped", "schedule_break_inside_series", "parser_awkward",
     "prototype_named_ids",
 ]

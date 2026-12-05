@@ -65,8 +65,14 @@
  * current names. A row counts only when every place the race uses holds a team of this
  * bracket, the names are distinct, and all of them are cars of that race as the engine
  * resolves it; place cells past the race's number of cars are ignored, and a row whose places
- * are all empty is a heat not run yet. Of several rows for one heat, the last that passes
- * every check counts. A sheet that is read replaces the results stored in bracket.json.
+ * are all empty is a heat not run yet. Of several rows for one heat, the last complete one
+ * (known race and heat, a known team in every place, no team twice) is the row; when it then
+ * fails the cars check, the heat has no result and an earlier row does not stand in. The
+ * public sees a quiet note while heat results are held back. A sheet that is read replaces
+ * the results stored in bracket.json.
+ *
+ * The CSV exports write a text cell that starts with =, +, -, @, a tab or a carriage return
+ * with a leading ', so a spreadsheet does not run it as a formula.
  */
 var RRBracket = (function () {
   'use strict';
@@ -402,9 +408,10 @@ var RRBracket = (function () {
    * ctx = {races, teams (engine teams, seed order), format, order, code, sheetNames (optional,
    * name -> team id, the names the sheet was written with)}.
    * Returns {results (engine form), counted, filled, dropped: [{row, race, heat, reason}],
-   * code, expected, error, mismatch}. With error set, the sheet is not used at all. */
+   * held: [{row, race, heat, reason}] (heats whose row failed the cars check, so they have no
+   * result), code, expected, error, mismatch}. With error set, the sheet is not used at all. */
   function readSheet(text, ctx) {
-    var rep = { results: dict(), counted: 0, filled: 0, dropped: [], code: null, expected: ctx.code, error: null, mismatch: false };
+    var rep = { results: dict(), counted: 0, filled: 0, dropped: [], held: [], code: null, expected: ctx.code, error: null, mismatch: false };
     if (looksLikeHtml(text)) {
       rep.error = 'The address answered with a web page (HTML), not CSV: it is not the sheet\'s CSV address. Paste the sheet\'s share link.';
       return rep;
@@ -453,26 +460,29 @@ var RRBracket = (function () {
       (heats[c.heat] = heats[c.heat] || []).push(c);
     }
     /* Cars, in bracket order: who is in a race depends on the rows of the races before it.
-     * Of the rows for one heat, the last that passes every check counts. */
+     * Of the rows for one heat, the last complete one is the row; the cars check then applies
+     * to it, and when it fails the heat has no result (held back): an earlier row never takes
+     * its place. freeze in sheet.py picks the same row, so live and frozen draw the same. */
     var results = dict();
     (Core.topo(ctx.races) || []).forEach(function (r) {
       var heats = byRace[r.id];
       if (!heats) return;
       var inf = Core.resolve(ctx.races, ctx.teams, results, ctx.format, ctx.order).info[r.id];
       Object.keys(heats).map(Number).sort(function (a, b) { return a - b; }).forEach(function (h) {
-        var list = heats[h], winner = null, k;
-        list.forEach(function (c) { c.map = dict(); c.ids.forEach(function (id, j) { c.map[id] = j + 1; }); });
-        for (k = list.length - 1; k >= 0; k--) {
-          list[k].problem = heatProblem(list[k].map, r, inf, true, names);
-          if (!list[k].problem && !winner) winner = list[k];
+        var list = heats[h], last = list[list.length - 1];
+        list.forEach(function (c) { if (c !== last) drop(c, 'Replaced by row ' + last.row + '.'); });
+        var map = dict();
+        last.ids.forEach(function (id, j) { map[id] = j + 1; });
+        var problem = heatProblem(map, r, inf, true, names);
+        if (problem) {
+          drop(last, problem);
+          rep.held.push({ row: last.row, race: r.id, heat: h, reason: problem });
+          return;
         }
-        list.forEach(function (c) { if (c !== winner) drop(c, c.problem || ('Replaced by row ' + winner.row + '.')); });
-        if (winner) {
-          var arr = results[r.id] = results[r.id] || [];
-          while (arr.length < r.heats) arr.push(dict());
-          arr[h - 1] = winner.map;
-          rep.counted++;
-        }
+        var arr = results[r.id] = results[r.id] || [];
+        while (arr.length < r.heats) arr.push(dict());
+        arr[h - 1] = map;
+        rep.counted++;
       });
     });
     rep.results = results;
@@ -573,6 +583,17 @@ var RRBracket = (function () {
       if (live.lastOk) return '<span class="rrb-note" data-rrb-live="ok"><i class="rrb-dot"></i>Live · updated ' + esc(clockOf(live.lastOk)) + '</span>';
       return '<span class="rrb-note" data-rrb-live="waiting"><i class="rrb-dot"></i>Live results</span>';
     }
+    /* A quiet public note while heat results are held back (the check view says why). */
+    function heldNote() {
+      var n = D.ignored.length + (liveActive() && live.good && live.good.held ? live.good.held.length : 0);
+      if (!n) return '';
+      return '<span class="rrb-note rrb-quiet-warn" data-rrb-held="' + n + '">' +
+        (n === 1 ? '1 heat result is held back for a check' : n + ' heat results are held back for a check') + '</span>';
+    }
+    function notes() {
+      var a = liveNote(), b = heldNote();
+      return a && b ? a + '<span class="rrb-note" aria-hidden="true">·</span>' + b : a + b;
+    }
 
     function checkPanel() {
       if (!checkOn) return '';
@@ -612,7 +633,7 @@ var RRBracket = (function () {
         return '<a class="rrb-tab' + (on ? ' rrb-on' : '') + '" href="#' + t[0] + '"' + (on ? ' aria-current="page"' : '') + '>' + t[1] + '</a>';
       }).join('');
       return '<header class="rrb-top"><div class="rrb-title"><h1 class="rrb-h1">' + esc(ev.name) + '</h1>' + (ev.date ? '<span class="rrb-date">' + esc(ev.date) + '</span>' : '') + '</div>' +
-        '<nav class="rrb-tabs" aria-label="Views">' + tabs + '</nav><div class="rrb-status" aria-live="polite">' + liveNote() + '</div></header>';
+        '<nav class="rrb-tabs" aria-label="Views">' + tabs + '</nav><div class="rrb-status" aria-live="polite">' + notes() + '</div></header>';
     }
 
     function embedHeader() {
@@ -832,7 +853,7 @@ var RRBracket = (function () {
         var view = ui.tab === 'schedule' ? viewSchedule() : ui.tab === 'standings' ? viewStandings() : viewBracket();
         html = pageHeader() + '<main class="rrb-main">' + checkPanel() + view + '</main>';
       } else {
-        var note = liveNote();
+        var note = notes();
         html = (note ? '<div class="rrb-livebar">' + note + '</div>' : '') + checkPanel() + viewStandings() + embedHeader() +
           '<div class="rrb-main">' + (ui.tab === 'schedule' ? viewSchedule() : viewBracket()) + '</div>';
       }
@@ -1040,9 +1061,13 @@ var RRBracket = (function () {
   }
 
   /* ---------- the draft's CSV exports ---------- */
+  /* One CSV line. A text cell a spreadsheet would run as a formula (starting with =, +, -, @,
+   * a tab or a carriage return) gets a leading '; numbers are written as they are. */
   function csvLine(cells) {
     return cells.map(function (c) {
+      if (typeof c === 'number') return String(c);
       c = c == null ? '' : String(c);
+      if (/^[=+\-@\t\r]/.test(c)) c = "'" + c;
       return /[",\r\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
     }).join(',');
   }

@@ -275,3 +275,46 @@ def test_what_freeze_stores_draws_without_clearing(browser, h, example_copy, csv
     assert soup.select("[data-rrb-ignored]") == []
     teams = [r.select_one(".rrb-team").get_text() for r in soup.select(".rrb-standings tbody tr")]
     assert teams == h.IROS_ORDER
+
+
+def test_a_later_wrong_row_holds_the_heat_live_and_frozen(browser, h, example_copy, csv_server):
+    """Item 1, second round. After the correct row for race A heat 1, a later complete row
+    names Tartan Racing, which is not in race A. That later row is the one that counts, so
+    race A has no result and the races after it wait, live and after freeze alike; the check
+    view names the row and the team, and the public sees a quiet note."""
+    bracket = h.load_json(example_copy / "bracket.json")
+    names = {t["id"]: t["name"] for t in h.load_json(example_copy / "teams.json")["teams"]}
+    url = csv_server.url("/sheet.csv")
+    page, code = _live_page(h, example_copy, url)
+    rows = "".join(f"{rid},,{n},{','.join(names[t] for t in heat)}\n"
+                   for rid, heats in bracket["results"].items() for n, heat in enumerate(heats, 1))
+    wrong = "A,,1,CarBonara,Fireball,Mountaineers 2,Tartan Racing\n"      # row 18
+    csv_server.csv("/sheet.csv", HEADER.format(code=code) + rows + wrong)
+
+    live = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check"), "html.parser")
+    why = {d["data-rrb-dropped"]: d.get_text("|") for d in live.select("[data-rrb-dropped]")}
+    assert '"Tartan Racing" is not in race A.' in why["18"]
+    assert "Replaced by row 18." in why["2"]
+    public = BeautifulSoup(browser.dump_dom(page.as_uri()), "html.parser")
+    assert public.select_one(".rrb-check") is None
+    assert "held back" in public.select_one("[data-rrb-held]").get_text()
+
+    from event_tools.bracket import sheet
+    summary = sheet.freeze(example_copy)          # Python cannot see that Tartan Racing is not in A
+    assert summary["results"]["A"] == [["carbonara", "fireball", "mountaineers 2", "tartan racing"]]
+    assert [s["row"] for s in summary["skipped"]] == [2]
+    page.write_text(render.standalone_page(load_event(example_copy)), encoding="utf-8")
+    frozen = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check"), "html.parser")
+    ignored = {i["data-rrb-ignored"]: i.get_text("|") for i in frozen.select("[data-rrb-ignored]")}
+    assert '"Tartan Racing" is not in race A.' in ignored["A-1"]
+    frozen_public = BeautifulSoup(browser.dump_dom(page.as_uri()), "html.parser")
+    assert "held back" in frozen_public.select_one("[data-rrb-held]").get_text()
+
+    for soup in (live, frozen):
+        assert soup.select('.rrb-mt[data-race="A"] .rrb-row.rrb-win') == []
+        assert soup.select_one(".rrb-champ") is None
+        assert _winner(soup, "B") == "Slip Stream"
+    for race in "ABCDEFGHIJ":
+        sel = f'.rrb-mt[data-race="{race}"]'
+        assert live.select_one(sel).get_text("|") == frozen.select_one(sel).get_text("|")
+    assert public.select_one("[data-rrb-held]").get_text() == frozen_public.select_one("[data-rrb-held]").get_text()

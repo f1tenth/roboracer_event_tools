@@ -12,9 +12,11 @@ code (see structure.py): a sheet whose code differs from the bracket's is ignore
 text cell is written as text, whatever it starts with.
 
 The names are bound when the sheet is written: `write_sheet` records the name-to-id mapping
-of its dropdown in bracket.json as `results_source.sheet_names`, and reading maps a cell
-through that mapping first and through the current team names second, so renaming a team
-afterwards keeps its rows counting.
+of its dropdown in bracket.json as `results_source.sheet_names`, with the structure code it
+belongs to as `results_source.sheet_code`, and reading maps a cell through that mapping
+first and through the current team names second, so renaming a team afterwards keeps its
+rows counting. A new sheet for the same code keeps the stored names and adds the current
+ones (an uploaded sheet may still offer an old name); a new code starts afresh.
 
 Reading (here for `freeze`, and in view.js for the live page): the header row is the first
 row with "Race", "Heat" and "1st" cells; columns are found by header name, unknown columns
@@ -96,6 +98,40 @@ def sheet_names_for(teams: list[dict]) -> dict[str, str]:
     return out
 
 
+def merged_sheet_names(bracket: dict, teams: list[dict], code: str) -> dict[str, str]:
+    """The name -> id mapping to store with a new sheet.
+
+    While the structure code is the one the stored mapping was made for
+    (`results_source.sheet_code`), every stored entry is kept (a sheet already uploaded may
+    still offer an old name) and the current names are added; a name that would then stand
+    for two teams is refused, naming both. A new code starts from the current names alone.
+    """
+    current = sheet_names_for(teams)
+    source = bracket.get("results_source") if isinstance(bracket.get("results_source"), dict) else {}
+    stored = source.get("sheet_names") if isinstance(source.get("sheet_names"), dict) else {}
+    if source.get("sheet_code") != code:
+        stored = {}
+    ids = {t["id"] for t in teams}
+    name_of = {t["id"]: t["name"] for t in teams}
+    merged: dict[str, str] = {}
+    by_loose: dict[str, tuple[str, str]] = {}
+    for name, tid in stored.items():
+        if isinstance(name, str) and name.strip() and isinstance(tid, str) and tid in ids:
+            by_loose.setdefault(_loose(name), (name, tid))
+            merged[name] = tid
+    for name, tid in current.items():
+        old = by_loose.get(_loose(name))
+        if old and old[1] != tid:
+            raise ValueError(
+                f"the sheet name {old[0]!r} stands for team {old[1]!r} (now named "
+                f"{name_of[old[1]]!r}) in the sheet already made for this bracket, and team "
+                f"{tid!r} is now named {name!r}; the two would be confused. Give team {tid!r} "
+                "another name, or rename them back")
+        by_loose.setdefault(_loose(name), (name, tid))
+        merged[name] = tid
+    return merged
+
+
 def _load(event_dir):
     event = load_event(event_dir)
     if event.bracket is None:
@@ -138,9 +174,11 @@ def _text(cell, value: str) -> None:
 def write_sheet(event_dir, out_file=None) -> Path:
     """Write the results sheet (.xlsx) to upload to Google Sheets once; returns its path.
 
-    Also records the names it wrote in bracket.json (`results_source.sheet_names`, saved
-    with save_bracket). Refuses (StructureError, a ValueError) when bracket.json stores no
-    structure, and (ValueError) when two teams share a name.
+    Also records the names it wrote in bracket.json (`results_source.sheet_names`, merged
+    into the stored ones while the structure code is unchanged, and `results_source.
+    sheet_code`, the code they belong to; saved with save_bracket). Refuses (StructureError,
+    a ValueError) when bracket.json stores no structure, and (ValueError) when two teams
+    share a name or a name would stand for two teams; nothing is written then.
     """
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -150,7 +188,8 @@ def write_sheet(event_dir, out_file=None) -> Path:
     event = _load(event_dir)
     header, rows = sheet_rows(event)
     team_list = bracket_teams(event)
-    names = sheet_names_for(team_list)
+    code = sheet_code(event.bracket)
+    names = merged_sheet_names(event.bracket, team_list, code)
     teams = sorted(team_list, key=lambda t: t["name"].casefold())
     cars = len(header) - 4
 
@@ -208,8 +247,9 @@ def write_sheet(event_dir, out_file=None) -> Path:
     # Bind the names: the sheet's dropdown offers these names for these teams.
     source = event.bracket.get("results_source")
     source = dict(source) if isinstance(source, dict) else {}
-    if source.get("sheet_names") != names:
+    if source.get("sheet_names") != names or source.get("sheet_code") != code:
         source["sheet_names"] = names
+        source["sheet_code"] = code
         bracket = dict(event.bracket, results_source=source)
         save_bracket(event.dir, bracket, event.mtimes.get("bracket.json"))
 

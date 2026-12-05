@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import re
 
@@ -269,3 +271,31 @@ def test_edit_mode_with_prototype_named_ids(browser, h, tmp_path):
     expected = {"A": [["__proto__", "constructor", "toString", "valueOf"], []]}
     assert len(out["calls"]) == 3 and out["calls"][2] == expected
     assert out["results"] == expected
+
+
+def test_csv_exports_do_not_run_formulas(browser, h, example_copy, tmp_path):
+    """Item 3, second round. Team names that a spreadsheet would run as a formula are
+    written with a leading ' in both CSV exports; numbers are left alone."""
+    odd = {"carbonara": "=1+1", "fireball": "+44", "mountaineers 1": "-x", "team 3": "@me",
+           "mountaineers 2": "\tTab", "tartan racing": "\rCR"}
+    teams = h.load_json(example_copy / "teams.json")
+    for t in teams["teams"]:
+        t["name"] = odd.get(t["id"], t["name"])
+    (example_copy / "teams.json").write_text(json.dumps(teams))
+    data = render.view_data(load_event(example_copy))
+    page = tmp_path / "csv.html"
+    page.write_text(
+        "<!DOCTYPE html>\n<html><head><meta charset='utf-8'><title>csv</title></head><body>"
+        "<div id='v'></div><pre id='out'></pre>\n"
+        + h.script_tag(h.STATIC / "engine.js") + h.script_tag(h.STATIC / "view.js") +
+        f"<script>var view = RRBracket.mount(document.getElementById('v'), {{data: {h.json_for_script(data)}}});\n"
+        "document.getElementById('out').textContent = JSON.stringify([view.scheduleCsv(), view.standingsCsv()]);"
+        "</script></body></html>\n", encoding="utf-8")
+    out = BeautifulSoup(browser.dump_dom(page.as_uri()), "html.parser").select_one("#out").get_text()
+    schedule, standings = (list(csv.reader(io.StringIO(text))) for text in json.loads(out))
+    cells = {c for row in schedule + standings for c in row}
+    for name in odd.values():
+        assert name not in cells and "'" + name in cells
+    assert not any(c[:1] in ("=", "+", "-", "@", "\t", "\r") for c in cells)
+    assert standings[1][:3] == ["1", "'=1+1", "2"] and standings[1][4] == "10"
+    assert schedule[1][0] == "1" and schedule[1][1] == "10:00"

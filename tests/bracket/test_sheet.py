@@ -355,3 +355,57 @@ def test_freeze_refuses_plain_http_elsewhere(h, example_copy):
     _sheet_source(h, example_copy, "http://docs.example.org/sheet.csv")
     with pytest.raises(ValueError, match="https"):
         sheet.freeze(example_copy)
+
+
+# ---------------------------------------------------------------------------
+# Second round: the stored names are merged while the structure code is unchanged
+# ---------------------------------------------------------------------------
+
+def _rename(folder, renames: dict) -> None:
+    teams = json.loads((folder / "teams.json").read_text())
+    for t in teams["teams"]:
+        t["name"] = renames.get(t["id"], t["name"])
+    (folder / "teams.json").write_text(json.dumps(teams))
+
+
+def test_second_download_after_a_rename_keeps_the_old_names(h, example_copy, csv_server):
+    """Item 2. The uploaded sheet still offers "Fireball": a second .xlsx made after the
+    rename must not drop it, live or in freeze."""
+    sheet.write_sheet(example_copy, example_copy / "first.xlsx")
+    old = {t["id"]: t["name"] for t in h.load_json(example_copy / "teams.json")["teams"]}
+    _rename(example_copy, {"fireball": "Fireball Racing"})
+    sheet.write_sheet(example_copy, example_copy / "second.xlsx")
+    source = h.load_json(example_copy / "bracket.json")["results_source"]
+    assert source["sheet_names"]["Fireball"] == "fireball"
+    assert source["sheet_names"]["Fireball Racing"] == "fireball"
+    assert len(source["sheet_names"]) == 10
+    teams = [r[0] for r in openpyxl.load_workbook(example_copy / "second.xlsx")["Teams"].iter_rows(values_only=True)]
+    assert "Fireball Racing" in teams and "Fireball" not in teams
+    url = csv_server.url("/sheet.csv")
+    original, code = _sheet_source(h, example_copy, url)
+    csv_server.csv("/sheet.csv", _all_heats_csv(h, code, names=old))
+    summary = sheet.freeze(example_copy)
+    assert summary["skipped"] == [] and summary["heats"] == 16
+    assert h.load_json(example_copy / "bracket.json")["results"] == original["results"]
+
+
+def test_a_name_that_would_stand_for_two_teams_is_refused(h, example_copy):
+    sheet.write_sheet(example_copy, example_copy / "first.xlsx")
+    _rename(example_copy, {"fireball": "Fireball Racing", "carbonara": "Fireball"})
+    before = (example_copy / "bracket.json").read_text()
+    with pytest.raises(ValueError, match=r"'Fireball'.*'fireball'.*'carbonara'|'Fireball'.*'carbonara'.*'fireball'"):
+        sheet.write_sheet(example_copy, example_copy / "second.xlsx")
+    assert (example_copy / "bracket.json").read_text() == before
+    assert not (example_copy / "second.xlsx").exists()
+
+
+def test_a_new_structure_code_starts_a_fresh_mapping(h, example_copy):
+    sheet.write_sheet(example_copy, example_copy / "first.xlsx")
+    _rename(example_copy, {"fireball": "Fireball Racing", "carbonara": "Fireball"})
+    h.edit_bracket(example_copy, lambda b: b.update(seeds=b["seeds"][1:] + b["seeds"][:1], results={}))
+    sheet.write_sheet(example_copy, example_copy / "second.xlsx")
+    source = h.load_json(example_copy / "bracket.json")["results_source"]
+    teams = h.load_json(example_copy / "teams.json")["teams"]
+    assert source["sheet_names"] == {t["name"]: t["id"] for t in teams}
+    bracket = h.load_json(example_copy / "bracket.json")
+    assert source["sheet_code"] == structure.structure_code(bracket["structure"], bracket["seeds"])
