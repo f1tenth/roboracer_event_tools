@@ -1,0 +1,275 @@
+/* Certification section (loaded by certification.js). Every colour, font, radius and
+   shadow comes from the custom properties of ui/app.css, so a rebrand there carries
+   over. Class names start with cert- so nothing here touches other sections. */
+
+#pane-certification { max-width: 92rem; }
+
+.cert h2 { font-size: 1.15rem; margin: 0 0 0.5rem; }
+.cert h3 { font-size: 1rem; margin: 0; }
+.cert code { font-family: var(--mono); }
+
+/* ---- form exports ------------------------------------------------------ */
+
+.cert-files { padding-bottom: 1rem; }
+.cert-files > summary {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.9rem;
+  list-style: none; cursor: pointer;
+}
+.cert-files > summary::-webkit-details-marker { display: none; }
+.cert-files > summary::before {
+  content: ""; align-self: center;
+  width: 0.55rem; height: 0.55rem; margin-right: -0.3rem;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg);
+}
+.cert-files[open] > summary::before { transform: rotate(45deg); }
+.cert-files > summary h2 { margin: 0; }
+.cert-files-summary { color: var(--muted); font-size: 0.92rem; }
+.cert-files[open] > summary { margin-bottom: 0.5rem; }
+.cert-file-rows { display: grid; gap: 0.75rem; margin-top: 0.75rem; }
+.cert-file-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  align-items: center;
+}
+.cert-file-row .label { margin: 0; }
+.cert-file-actions { display: flex; gap: 0.4rem; }
+.cert-file-note { grid-column: 2 / -1; margin: 0; font-size: 0.85rem; color: var(--muted); }
+.cert-file-notes:empty { display: none; }
+.cert-note {
+  margin: 0.5rem 0 0; padding: 0.4rem 0.6rem; font-size: 0.9rem;
+  border-left: 3px solid var(--warning); background: var(--warning-soft); color: var(--text);
+  border-radius: var(--radius);
+}
+.cert-summary .cert-note { border-left-color: var(--success); background: var(--success-soft); }
+
+/* ---- toolbar and summary ---------------------------------------------- */
+
+.cert-toolbar {
+  position: sticky; top: 0; z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  margin: 0 0 0.75rem; padding: 0.6rem 0;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.cert-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.15rem; }
+.cert-save-status { font-size: 0.9rem; color: var(--muted); margin-left: auto; }
+.cert-save-status.dirty { color: var(--dirty); font-weight: 600; }
+
+.cert-summary { margin: 0 0 1rem; }
+.cert-summary p { margin: 0 0 0.25rem; }
+.cert-summary-line { font-size: 1.05rem; }
+.cert-summary-sub { font-size: 0.9rem; max-width: 60rem; }
+.cert-ok { color: var(--success); }
+.cert-error {
+  color: var(--danger); font-weight: 600;
+  padding: 0.5rem 0.75rem; background: var(--danger-soft); border-radius: var(--radius);
+}
+.cert-warn { color: var(--warning); font-weight: 600; }
+
+/* ---- list and detail --------------------------------------------------- */
+
+.cert-main {
+  display: grid;
+  grid-template-columns: minmax(16rem, 25rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+.cert-list {
+  position: sticky; top: 4.25rem;
+  display: flex; flex-direction: column;
+  max-height: calc(100vh - 5rem);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.cert-list-head { display: grid; gap: 0.5rem; padding: 0.75rem; border-bottom: 1px solid var(--border); }
+.cert-filters { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.cert-filter {
+  font: inherit; font-size: 0.84rem;
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  padding: 0.2rem 0.45rem;
+  color: var(--text); background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  cursor: pointer;
+}
+.cert-filter:hover { background: var(--surface-2); }
+.cert-filter[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.cert-count { font-family: var(--mono); font-size: 0.78rem; }
+.cert-items { overflow-y: auto; padding: 0 0.5rem 0.75rem; min-height: 0; }
+.cert-none { padding: 0.75rem 0.25rem; margin: 0; }
+.cert-group {
+  margin: 0.85rem 0.4rem 0.3rem;
+  font-size: 0.75rem !important; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--muted);
+}
+.cert-teams { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+.cert-team {
+  width: 100%;
+  display: grid; gap: 0.05rem;
+  padding: 0.45rem 0.6rem;
+  font: inherit; text-align: left; color: var(--text);
+  background: none; border: 1px solid transparent; border-radius: var(--radius);
+  cursor: pointer;
+}
+.cert-team:hover { background: var(--surface-2); }
+.cert-team[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.cert-team-top { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.cert-team-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cert-team-sub { font-size: 0.83rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cert-status { font-size: 0.83rem; font-weight: 600; }
+.cert-status-certified { color: var(--success); }
+.cert-status-waiting { color: var(--warning); }
+.cert-status-not_considered { color: var(--muted); }
+
+.cert-chip {
+  display: inline-block; flex: none;
+  padding: 0 0.4rem;
+  font-size: 0.75rem; font-weight: 600; line-height: 1.45;
+  color: var(--muted); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--radius);
+}
+.cert-chip-accent { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.cert-status-chip {
+  display: inline-block; padding: 0.05rem 0.55rem;
+  font-size: 0.85rem; font-weight: 600;
+  border: 1px solid; border-radius: var(--radius);
+}
+.cert-status-chip-certified { color: var(--success); background: var(--success-soft); }
+.cert-status-chip-waiting { color: var(--warning); background: var(--warning-soft); }
+.cert-status-chip-not_considered { color: var(--muted); background: var(--surface-2); }
+
+.cert-empty p { margin: 0 0 0.5rem; }
+.cert-detail { padding-top: 1.1rem; }
+.cert-detail-head { margin: 0 0 0.75rem; }
+.cert-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.cert-title-row h2 { font-size: 1.4rem; margin: 0; }
+.cert-title-row h2:focus { outline: none; }
+.cert-meta { margin: 0.3rem 0 0; }
+
+.cert-block { border-top: 1px solid var(--border); padding: 0.9rem 0 0.4rem; }
+.cert-form-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
+.cert-tick {
+  display: inline-flex; align-items: center; gap: 0.5rem;
+  padding: 0.3rem 0.7rem;
+  font-weight: 600;
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.cert-tick.on { border-color: var(--success); background: var(--success-soft); color: var(--success); }
+.cert-tick input { width: 1.15rem; height: 1.15rem; margin: 0; accent-color: var(--success); }
+.cert-tick:has(input:disabled) { opacity: 0.55; cursor: default; }
+
+/* submissions */
+.cert-sub {
+  display: grid; gap: 0.45rem;
+  margin: 0.6rem 0;
+  padding: 0.7rem 0.85rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+.cert-sub.counted { border-color: var(--accent); border-left-width: 4px; }
+.cert-sub.ignored { border-style: dashed; }
+.cert-sub .actions { margin: 0; }
+.cert-sub-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; overflow-wrap: anywhere; }
+.cert-when { font-family: var(--mono); font-size: 0.85rem; color: var(--muted); }
+.cert-sub-match { margin: 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+.cert-match { font-weight: 600; }
+.cert-match-fuzzy, .cert-match-member_name { color: var(--warning); }
+.cert-match-none { color: var(--danger); }
+.cert-match-manual { color: var(--accent); }
+.cert-raw { display: grid; gap: 0.15rem; min-width: 0; }
+.cert-raw-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.cert-raw code {
+  display: block; padding: 0.35rem 0.5rem;
+  font-size: 0.86rem; white-space: pre-wrap; overflow-wrap: anywhere;
+  border-radius: var(--radius);
+}
+
+.cert-badge {
+  display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.5rem;
+  padding: 0.25rem 0.55rem;
+  font-size: 0.86rem;
+  border: 1px solid; border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.cert-badge strong { font-family: var(--mono); font-size: 0.76rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.cert-badge span { color: var(--text); }
+.cert-badge-ok { color: var(--success); background: var(--success-soft); }
+.cert-badge-suspicious { color: var(--warning); background: var(--warning-soft); }
+.cert-badge-blocked { color: var(--danger); background: var(--danger-soft); }
+.cert-badge-no_link { color: var(--muted); background: var(--surface); }
+
+.cert-more > summary, .cert-link > summary {
+  cursor: pointer; color: var(--accent); font-size: 0.92rem; padding: 0.15rem 0; width: fit-content;
+}
+.cert-more { margin: 0.4rem 0; }
+.cert-link > summary { font-size: 0.86rem; }
+.cert-link-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.cert-link-row select { flex: 1 1 14rem; width: auto; }
+
+/* members and email */
+.cert-members { list-style: none; margin: 0.5rem 0; padding: 0; display: grid; gap: 0.2rem; }
+.cert-members li {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem;
+  padding: 0.25rem 0.4rem; border-radius: var(--radius);
+}
+.cert-members li:hover { background: var(--surface-2); }
+.cert-member-name { font-weight: 600; }
+.cert-member-email { font-size: 0.9rem; overflow-wrap: anywhere; }
+.cert-members .btn { margin-left: auto; }
+.cert-member-add { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0; }
+.cert-member-add input { flex: 1 1 11rem; width: auto; }
+.cert-reqs { margin: 0.4rem 0; padding-left: 1.2rem; }
+.cert-req { font-weight: 600; }
+.cert-req-confirmed { color: var(--success); }
+.cert-req-pending { color: var(--warning); }
+.cert-req-missing { color: var(--danger); }
+
+/* ---- dialogs ------------------------------------------------------------ */
+
+.cert-dialog.wide { width: min(58rem, calc(100vw - 2rem)); }
+.cert-dialog { max-height: calc(100vh - 2rem); overflow-y: auto; }
+.cert-url {
+  display: block; margin: 0.5rem 0; padding: 0.6rem 0.7rem;
+  font-size: 0.95rem; overflow-wrap: anywhere; white-space: pre-wrap;
+  border-radius: var(--radius);
+}
+.cert-dialog-fields { display: grid; gap: 0.9rem; margin: 0.75rem 0; }
+.cert-mail-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.2rem 0.75rem; margin: 0.5rem 0; }
+.cert-mail-head dt { font-weight: 600; color: var(--muted); }
+.cert-mail-head dd { margin: 0; overflow-wrap: anywhere; }
+.cert-mail-body { font-family: var(--mono); font-size: 0.86rem; min-height: 14rem; }
+.cert-table-wrap { overflow-x: auto; margin: 0.5rem 0; }
+.cert-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.cert-table th, .cert-table td {
+  text-align: left; vertical-align: top;
+  padding: 0.4rem 0.5rem; border-bottom: 1px solid var(--border);
+}
+.cert-table th { font-size: 0.8rem; color: var(--muted); }
+.cert-table td code { white-space: nowrap; margin-right: 0.35rem; }
+.cert-pub-member { display: flex; align-items: flex-start; gap: 0.45rem; }
+.cert-pub-member input { margin-top: 0.25rem; accent-color: var(--accent); }
+.cert-pub-names.off { text-decoration: line-through; color: var(--muted); }
+.cert-pub-removed ul { list-style: none; padding: 0; margin: 0.25rem 0; display: grid; gap: 0.25rem; }
+
+/* ---- narrow screens ----------------------------------------------------- */
+
+@media (max-width: 64rem) {
+  .cert-main { grid-template-columns: minmax(0, 1fr); }
+  .cert-list { position: static; max-height: 26rem; }
+  .cert-toolbar { position: static; }
+  .cert-save-status { margin-left: 0; flex-basis: 100%; }
+  .cert-sep { display: none; }
+}
+@media (max-width: 40rem) {
+  .cert-file-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .cert-file-row .label { grid-column: 1 / -1; }
+  .cert-file-note { grid-column: 1 / -1; }
+}
