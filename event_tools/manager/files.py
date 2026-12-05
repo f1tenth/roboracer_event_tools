@@ -11,7 +11,11 @@ nothing in `private/` is ever served over HTTP as a file.
 writes that refuse to overwrite a file changed on disk (see sections/README.md).
 
 Folders and files created inside private/ (private/ itself included) are readable by
-their owner only (0700 and 0600) where the platform has file modes.
+their owner only (0700 and 0600) where the platform has file modes. A private/ that the
+organizer made (by copying form exports in with a file manager, say) is tightened to
+0700 too: when the manager starts (`secure_private_dir`) and before every write or delete
+under it. Only a real folder owned by the current user is changed, never a symlink or
+another user's folder, and nothing is changed on platforms without POSIX modes.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import tempfile
 from pathlib import Path, PurePosixPath
 
@@ -141,6 +146,47 @@ def upload_target(event_dir, rel) -> Path:
     return target
 
 
+def secure_private_dir(event_dir) -> bool:
+    """Set event_dir/private to 0700 when it is a real folder (not a symlink) owned by
+    the current user and more open than that. Returns True when its mode changed."""
+    if os.name != "posix" or not hasattr(os, "geteuid") or not hasattr(os, "O_NOFOLLOW"):
+        return False
+    folder = Path(event_dir) / PRIVATE
+    try:
+        # O_NOFOLLOW: a symlink (even one swapped in now) is never followed.
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        return False                       # missing, a symlink, or not a folder
+    try:
+        st = os.fstat(fd)
+        if st.st_uid != os.geteuid() or stat.S_IMODE(st.st_mode) == 0o700:
+            return False
+        os.fchmod(fd, 0o700)
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+
+
+def _event_of_private(path: Path) -> Path | None:
+    """The event folder whose private/ holds path (the nearest private/ whose parent is
+    an event folder), or None."""
+    for parent in path.parents:
+        if parent.name == PRIVATE and any((parent.parent / name).is_file()
+                                          for name in ("event.json", "bracket.json")):
+            return parent.parent
+    return None
+
+
+def ensure_private_dir(event_dir, *, create: bool = True) -> None:
+    """private/ exists (when create) and is readable by its owner only, before a write."""
+    folder = Path(event_dir) / PRIVATE
+    if create and not folder.exists() and not folder.is_symlink():
+        make_dirs(folder, private=True)
+    secure_private_dir(event_dir)
+
+
 def make_dirs(folder: Path, *, private: bool = False) -> None:
     """Create folder and its missing parents. With private, every folder created is
     readable by its owner only (the target lies in private/, so they all do)."""
@@ -182,6 +228,10 @@ def write_atomic(path: Path, data: bytes, *, private: bool = False,
             raise ChangedOnDisk(path, f"{path} was removed since it was loaded; not written") from None
         if current != expected_mtime:
             raise ChangedOnDisk(path)
+    if private:
+        event = _event_of_private(path)
+        if event is not None:
+            ensure_private_dir(event)
     make_dirs(path.parent, private=private)
     if private:
         mode = 0o600
@@ -323,6 +373,8 @@ class EventFiles:
             raise PathRefused(f"{rel!r} is a folder", 400)
         if expected_mtime is not None and named.stat().st_mtime != expected_mtime:
             raise ChangedOnDisk(named, f"{named} changed on disk since it was loaded; not removed")
+        if clean.split("/")[0] == PRIVATE:
+            ensure_private_dir(self.dir, create=False)
         os.unlink(named)
         return True
 

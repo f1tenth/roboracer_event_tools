@@ -43,7 +43,9 @@ Access control
   takes (`max_upload_bytes` for uploads and section routes, `max_json_bytes` for the
   rest) is refused before it is read.
 * The server listens on 127.0.0.1 only. Request paths are confined to the event folder
-  by `files.confine`; nothing in private/ is ever served as a file.
+  by `files.confine`; nothing in private/ is ever served as a file. At start, a private/
+  owned by the current user is set to 0700 (`files.secure_private_dir`), and `run` says
+  so when that changed something.
 """
 
 from __future__ import annotations
@@ -96,6 +98,9 @@ class ManagerServer(ThreadingHTTPServer):
                  content_port: int = 0):
         self.event_dir = Path(event_dir).resolve()
         _require_event_folder(self.event_dir)
+        # A private/ that the organizer made with a file manager is open to every local
+        # user; the manager makes it its owner's only (files.secure_private_dir).
+        self.private_tightened = files.secure_private_dir(self.event_dir)
         self.token = secrets.token_urlsafe(32)
         if sections is None:
             self.sections = discover()
@@ -441,6 +446,9 @@ def run(event_dir, port=0, open_browser=True) -> None:
     server, _ = create_server(event_dir, port)
     print(f"Event Manager for {server.event_dir}")
     print(f"  {server.url}")
+    if server.private_tightened:
+        print("Made private/ readable by you only (mode 0700): other users of this computer "
+              "could read it.")
     print("Open this address in a browser; it holds this session's access key. "
           "Press Ctrl+C to stop.", flush=True)
     if open_browser:
