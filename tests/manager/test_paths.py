@@ -1,5 +1,6 @@
 """Path confinement: no route reads or writes outside the event folder, private/ is
-never served, and uploads stay inside images/, maps/ and private/."""
+never served, and uploads stay inside images/, maps/ and private/. Event files are served
+only by the content origin (client.content); the manager origin serves none."""
 
 from __future__ import annotations
 
@@ -49,19 +50,26 @@ def private(example_copy):
     return d
 
 
-@pytest.mark.parametrize("path", TRAVERSALS)
-def test_traversal_on_files(client, path):
-    r = client.get(f"/files/{path}")
-    assert r.status in (400, 403), (path, r.status)
-    assert b"IROS" not in r.body
+def assert_not_leaked(r, example_copy):
+    """Checked before the status, so that a traversal that worked fails here."""
+    assert (example_copy / "event.json").read_bytes() not in r.body
+    assert b"root:" not in r.body and b"[fonts]" not in r.body
 
 
 @pytest.mark.parametrize("path", TRAVERSALS)
-def test_traversal_on_site(client, path):
-    assert client.post("/api/build").status == 200
-    r = client.get(f"/site/{path}")
-    assert r.status in (400, 403), (path, r.status)
-    assert b"conference_name" not in r.body
+def test_traversal_on_event_files(client, example_copy, path):
+    r = client.content(path)
+    assert_not_leaked(r, example_copy)
+    assert r.status in (400, 403, 404), (path, r.status)
+
+
+@pytest.mark.parametrize("path", TRAVERSALS)
+def test_traversal_on_site(client, example_copy, path):
+    (example_copy / "docs" / "images").mkdir(parents=True)
+    (example_copy / "docs" / "index.html").write_text("<p>site</p>")
+    r = client.content(f"docs/{path}")
+    assert_not_leaked(r, example_copy)
+    assert r.status in (400, 403, 404), (path, r.status)
 
 
 @pytest.mark.parametrize("path", TRAVERSALS)
@@ -90,11 +98,12 @@ def test_symlink_outside_is_refused(client, example_copy, outside):
     os.symlink(outside, example_copy / "images" / "outside")
     os.symlink(outside / "secret.png", example_copy / "images" / "linked.png")
     os.symlink(outside, example_copy / "maps" / "outside")
-    for path in ("/files/images/outside/secret.txt", "/files/images/linked.png",
-                 "/files/maps/outside/secret.png", "/api/files?dir=images/outside"):
-        r = client.get(path)
-        assert r.status == 403, path
-        assert b"outside secret" not in r.body
+    for rel in ("images/outside/secret.txt", "images/linked.png", "maps/outside/secret.png"):
+        r = client.content(rel)
+        assert b"outside secret" not in r.body and PNG not in r.body
+        assert r.status == 403, rel
+    r = client.get("/api/files?dir=images/outside")
+    assert r.status == 403 and b"outside secret" not in r.body
     names = [f["name"] for f in client.get("/api/files?dir=images").json()["files"]]
     assert "outside" not in names and "linked.png" not in names
     r = client.post("/api/upload?path=images/outside/new.png", body=PNG)
@@ -105,30 +114,35 @@ def test_symlink_outside_is_refused(client, example_copy, outside):
 def test_symlinked_folder_outside_is_refused(client, example_copy, outside):
     (example_copy / "maps").rename(example_copy / "maps.real")
     os.symlink(outside, example_copy / "maps")
-    assert client.get("/files/maps/secret.png").status == 403
+    assert client.content("maps/secret.png").status == 403
     assert client.post("/api/upload?path=maps/x.png", body=PNG).status == 403
     assert not (outside / "x.png").exists()
 
 
 def test_symlinked_docs_outside_is_refused(client, example_copy, outside):
     os.symlink(outside, example_copy / "docs")
-    r = client.get("/site/secret.txt")
+    r = client.content("docs/secret.txt")
     assert r.status == 403 and b"outside secret" not in r.body
 
 
 def test_private_is_never_served(client, example_copy, private):
-    assert client.post("/api/build").status == 200
+    (example_copy / "docs").mkdir()
+    (example_copy / "docs" / "index.html").write_text("<p>site</p>")
     os.symlink(private, example_copy / "images" / "priv")
     os.symlink(private / "responses.csv", example_copy / "docs" / "responses.csv")
     os.symlink(private, example_copy / "docs" / "priv")
-    for path in ("/files/private/responses.csv", "/files/Private/responses.csv",
-                 "/files/images/priv/responses.csv", "/files/images/../private/responses.csv",
-                 "/site/../private/responses.csv", "/site/responses.csv",
-                 "/site/priv/certification.json", "/site/%2e%2e/private/certification.json",
-                 "/api/files?dir=private", "/api/files?dir=Private", "/api/files?dir=images/priv"):
+    for rel in ("private/responses.csv", "Private/responses.csv", "images/priv/responses.csv",
+                "images/../private/responses.csv", "docs/../private/responses.csv",
+                "docs/responses.csv", "docs/priv/certification.json",
+                "docs/%2e%2e/private/certification.json"):
+        r = client.content(rel)
+        assert b"example.org" not in r.body, rel
+        assert r.status in (400, 403, 404), (rel, r.status)
+    for path in ("/api/files?dir=private", "/api/files?dir=Private", "/api/files?dir=images/priv",
+                 "/files/private/responses.csv"):
         r = client.get(path)
-        assert r.status in (400, 403), (path, r.status)
         assert b"example.org" not in r.body, path
+        assert r.status in (400, 403, 404), (path, r.status)
 
 
 def test_upload_lands_where_expected(client, example_copy):
@@ -137,7 +151,7 @@ def test_upload_lands_where_expected(client, example_copy):
     assert r.json() == {"path": "images/sponsors/new logo.png", "size": len(PNG),
                         "mtime": (example_copy / "images/sponsors/new logo.png").stat().st_mtime}
     assert (example_copy / "images" / "sponsors" / "new logo.png").read_bytes() == PNG
-    assert client.get("/files/images/sponsors/new%20logo.png").body == PNG
+    assert client.content("images/sponsors/new%20logo.png").body == PNG
     assert not list((example_copy / "images" / "sponsors").glob(".*.tmp"))
 
 

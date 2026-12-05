@@ -4,7 +4,10 @@
 //   renderFields(element, entries, values, {onChange}) -> field set
 //   settingsForm(element, {groups, onChange, saveLabel}) -> a complete form with Save
 // Every field type of the schema has one renderer here: text, markdown, url, email,
-// path, date, domain, choice, int, float, bool, list and map.
+// path, date, domain, choice, int, float, bool, list and map. A stored value of the
+// wrong type (the text "true" in a check box, a number in a text field, a list entry
+// that is not an object) is shown as a problem on its field and kept exactly as it is
+// until the organizer changes that field.
 
 let counter = 0;
 const uid = (prefix = "f") => `${prefix}-${++counter}`;
@@ -67,6 +70,81 @@ export function weekday(iso) {
 function dirname(path) {
   const i = String(path || "").lastIndexOf("/");
   return i > 0 ? path.slice(0, i) : "";
+}
+
+const isObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+
+/** Whether a stored value has the type the schema gives its field. */
+export function typeOk(spec, v) {
+  switch (spec.type) {
+    case "bool": return typeof v === "boolean";
+    case "int": return typeof v === "number" && Number.isInteger(v);
+    case "float": return typeof v === "number" && Number.isFinite(v);
+    case "list": return Array.isArray(v);
+    case "map": return isObject(v) && Object.values(v).every((x) => typeof x === "string");
+    default: return typeof v === "string";
+  }
+}
+
+const TYPE_WORDS = {
+  bool: "true or false", int: "a whole number", float: "a number", list: "a list",
+  map: "an object of texts",
+};
+
+function describe(v) {
+  const kind = v === null ? "null" : Array.isArray(v) ? "a list" : typeof v === "object" ? "an object"
+    : typeof v === "string" ? "text" : typeof v === "boolean" ? "true/false" : `a ${typeof v}`;
+  let shown = JSON.stringify(v);
+  if (shown === undefined) shown = String(v);
+  if (shown.length > 60) shown = `${shown.slice(0, 57)}…`;
+  return `${shown} (${kind})`;
+}
+
+/** What a field of this type shows for a value it cannot show. */
+function displayFor(spec, v) {
+  switch (spec.type) {
+    case "bool": return v === "true" || v === 1;
+    case "int": case "float": return "";
+    case "list": return [];
+    case "map": return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, typeof x === "string" ? x : JSON.stringify(x)])) : {};
+    default: return v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  }
+}
+
+// A field whose stored value has the wrong type: it shows the value as a problem and
+// gives the stored value back, unchanged, until the organizer changes the field.
+function guardType(ctl, spec, raw) {
+  let touched = false;
+  const note = `The stored value ${describe(raw)} is not ${TYPE_WORDS[spec.type] || "text"}. `
+    + "It is kept as it is until you change this field.";
+  const mark = () => {
+    if (touched) return;
+    touched = true;
+    innerClear.call(ctl);
+  };
+  ctl.el.addEventListener("input", mark);
+  ctl.el.addEventListener("change", mark);
+  const innerGet = ctl.get;
+  const innerSet = ctl.set;
+  const innerClear = ctl.clearProblems;
+  ctl.get = () => (touched ? innerGet() : clone(raw));
+  ctl.set = (v, initial = false) => {
+    if (same(v, raw)) {
+      innerSet(displayFor(spec, raw), initial);
+      touched = false;
+      ctl.clearProblems();
+    } else {
+      touched = true;
+      innerSet(v, initial);
+    }
+  };
+  ctl.clearProblems = function clearProblems() {
+    innerClear.call(ctl);
+    if (!touched) ctl.showProblem("", "error", note);
+  };
+  ctl.keepsStoredValue = () => !touched;
+  ctl.showProblem("", "error", note);
+  return ctl;
 }
 
 // ---------------------------------------------------------------------------
@@ -232,7 +310,7 @@ function pathField(env, spec, value, path) {
     thumb.classList.remove("missing");
     if (v && IMAGE_EXT.test(v) && SERVED.test(v)) {
       note.textContent = "";
-      img.src = env.fileUrl(v) + bust;
+      img.src = env.contentUrl(v) + bust;
     } else {
       img.hidden = true;
       img.removeAttribute("src");
@@ -388,6 +466,7 @@ function listField(env, spec, value, path) {
   const listProblems = [];
 
   function itemValue(item) {
+    if (item.raw) return clone(item.data);
     const out = clone(item.data) || {};
     for (const [k, c] of item.ctls) out[k] = c.get();
     return out;
@@ -395,18 +474,18 @@ function listField(env, spec, value, path) {
 
   function updateHead(item) {
     const v = itemValue(item);
-    const parts = titleFields.map((s) => v[s.key]).filter((x) => typeof x === "string" && x.trim());
     const n = items.indexOf(item) + 1;
-    const title = parts[0] || `${cap(itemLabel)} ${n}`;
+    const parts = item.raw ? [] : titleFields.map((s) => v[s.key]).filter((x) => typeof x === "string" && x.trim());
+    const title = item.raw ? `${cap(itemLabel)} ${n}: not an entry` : parts[0] || `${cap(itemLabel)} ${n}`;
     item.titleEl.textContent = title;
-    item.subEl.textContent = parts.slice(1, 2).join("");
+    item.subEl.textContent = item.raw ? `stored as ${describe(v)}` : parts.slice(1, 2).join("");
     item.up.setAttribute("aria-label", `Move ${title} up`);
     item.down.setAttribute("aria-label", `Move ${title} down`);
     item.remove.setAttribute("aria-label", `Remove ${title}`);
     if (item.thumb) {
       const p = typeof v[pathSpec.key] === "string" ? v[pathSpec.key].trim() : "";
       if (p && IMAGE_EXT.test(p) && SERVED.test(p)) {
-        if (item.thumb.dataset.src !== p) { item.thumb.dataset.src = p; item.thumb.src = env.fileUrl(p); }
+        if (item.thumb.dataset.src !== p) { item.thumb.dataset.src = p; item.thumb.src = env.contentUrl(p); }
         item.thumb.hidden = false;
       } else {
         item.thumb.hidden = true;
@@ -438,7 +517,8 @@ function listField(env, spec, value, path) {
   }
 
   function makeItem(data, open) {
-    const item = { data: clone(data) || {}, ctls: new Map() };
+    const raw = !isObject(data);
+    const item = { data: raw ? clone(data) : clone(data) || {}, ctls: new Map(), raw };
     const bodyId = uid("item");
     item.titleEl = h("span", { class: "item-title" });
     item.subEl = h("span", { class: "item-sub" });
@@ -450,7 +530,12 @@ function listField(env, spec, value, path) {
     item.down = h("button", { type: "button", class: "btn icon" }, "↓");
     item.remove = h("button", { type: "button", class: "btn small danger" }, "Remove");
     item.body = h("div", { class: "item-body fields", id: bodyId, hidden: true });
-    for (const s of spec.item) {
+    if (raw) {
+      item.body.append(h("div", { class: "msg wide" }, h("p", { class: "error" },
+        `This entry is ${describe(data)}, not an object with fields. It is kept as it is; `
+        + "remove it, or fix it in event.json.")));
+    }
+    for (const s of raw ? [] : spec.item) {
       const sub = { ...s };
       if (s.type === "path" && spec.folder) sub.folder = spec.folder;
       const c = makeField(env, sub, clone(item.data[s.key]), `${path}[0].${s.key}`);
@@ -515,7 +600,7 @@ function listField(env, spec, value, path) {
       items.length = 0;
       ol.replaceChildren();
       for (const data of Array.isArray(v) ? v : []) {
-        const item = makeItem(data && typeof data === "object" ? data : {}, false);
+        const item = makeItem(data, !isObject(data));
         items.push(item);
         ol.append(item.li);
       }
@@ -567,13 +652,17 @@ function listField(env, spec, value, path) {
 
 /** The control for one field. spec: a schema field plus entry options. */
 export function makeField(env, spec, value, path) {
+  const wrong = value !== undefined && !typeOk(spec, value);
+  const shown = wrong ? displayFor(spec, value) : value;
+  let ctl;
   switch (spec.type) {
-    case "bool": return boolField(env, spec, value, path);
-    case "path": return pathField(env, spec, value, path);
-    case "list": return listField(env, spec, value, path);
-    case "map": return mapField(env, spec, value, path);
-    default: return simpleField(env, spec, value, path);
+    case "bool": ctl = boolField(env, spec, shown, path); break;
+    case "path": ctl = pathField(env, spec, shown, path); break;
+    case "list": ctl = listField(env, spec, shown, path); break;
+    case "map": ctl = mapField(env, spec, shown, path); break;
+    default: ctl = simpleField(env, spec, shown, path);
   }
+  return wrong ? guardType(ctl, spec, value) : ctl;
 }
 
 // ---------------------------------------------------------------------------
@@ -602,12 +691,18 @@ export function renderFields(env, container, entries, values, { onChange } = {})
   }
   const snapshot = () => Object.fromEntries(ctls.map((c) => [c.key, c.get()]));
   let initial = snapshot();
+  const changed = () => {
+    const now = snapshot();
+    return Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(v, initial[k])));
+  };
   if (onChange) container.addEventListener("input", () => onChange(snapshot()));
   if (onChange) container.addEventListener("change", () => onChange(snapshot()));
 
   return {
     controls: ctls,
     values: snapshot,
+    /** Only the values that differ from the ones loaded (or last marked clean). */
+    changedValues: changed,
     setValues(v) {
       for (const c of ctls) if (v && c.key in v) c.set(clone(v[c.key]));
     },
@@ -680,6 +775,7 @@ export function settingsForm(env, ctx, element, { groups, onChange, saveLabel } 
   element.append(form);
 
   const values = () => Object.assign({}, ...sets.map((s) => s.values()));
+  const changedValues = () => Object.assign({}, ...sets.map((s) => s.changedValues()));
   const isDirty = () => sets.some((s) => s.isDirty());
   let savedAt = "";
 
@@ -722,7 +818,15 @@ export function settingsForm(env, ctx, element, { groups, onChange, saveLabel } 
     saveBtn.disabled = true;
     status.className = "save-status";
     status.textContent = "Saving…";
-    const result = await ctx.saveSettings(values());
+    const changes = changedValues();
+    if (!Object.keys(changes).length) {
+      saveBtn.disabled = false;
+      status.className = "save-status";
+      status.textContent = "Nothing to save";
+      return { ok: true, warnings: [] };
+    }
+    // Only changed settings are sent: a stored value the form cannot show stays as it is.
+    const result = await ctx.saveSettings(changes);
     saveBtn.disabled = false;
     if (result.ok) {
       for (const s of sets) s.markClean();
@@ -763,6 +867,7 @@ export function settingsForm(env, ctx, element, { groups, onChange, saveLabel } 
   return {
     element: form,
     values,
+    changedValues,
     isDirty,
     save,
     reset: () => discardBtn.click(),

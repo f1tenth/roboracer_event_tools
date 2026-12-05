@@ -43,11 +43,12 @@ def test_event_section_in_chrome(client, chrome):
     label = soup.find("label", attrs={"for": field(soup, "event.conference_name")["id"]})
     assert label.get_text() == "Conference acronym"
     nav = [a.get_text(" ", strip=True) for a in soup.select("#nav a")]
-    assert nav == ["Event", "Dates", "Timeline", "Registration", "Home", "Results", "Resources", "Site"]
+    core = ["Event", "Dates", "Timeline", "Registration", "Home", "Results", "Resources", "Site"]
+    assert [n for n in nav if n in core] == core      # sections added by files may sit between
     assert soup.select_one('#nav a[aria-current="page"]').get_text(strip=True) == "Event"
     assert "IROS 2026" in soup.select_one("#event-name").get_text()
     thumb = soup.select_one('[data-key="event.conference_logo"] .thumb img')
-    assert thumb["src"] == "/files/images/IROS.png"
+    assert thumb["src"] == client.server.content_url("images/IROS.png")   # the content origin
 
 
 def test_other_sections_in_chrome(client, chrome):
@@ -75,3 +76,21 @@ def test_page_without_token_says_what_to_do(client, chrome):
     dom = chrome(f"{client.server.base_url}/#event")
     assert "Open the address from the terminal" in dom
     assert "IROS" not in BeautifulSoup(dom, "html.parser").select_one("main").get_text()
+
+
+def test_images_from_the_content_origin_load_in_chrome(client, example_copy, browser):
+    """Thumbnails and the preview really load (not only their src attributes)."""
+    (example_copy / "docs").mkdir()
+    (example_copy / "docs" / "index.html").write_text(
+        '<!doctype html><title>Site</title><img id="logo" src="logo.png">')
+    (example_copy / "docs" / "logo.png").write_bytes((example_copy / "images/IROS.png").read_bytes())
+    browser.goto(f"{client.server.url}#home")
+    browser.wait("document.querySelectorAll('[data-key=\"organizers\"] .item-thumb').length === 10")
+    browser.wait("[...document.querySelectorAll('.item-thumb')].every(i => i.complete)")
+    assert browser.eval("[...document.querySelectorAll('.item-thumb')].every(i => i.naturalWidth > 0)")
+    browser.eval("location.hash = '#event'")
+    browser.wait("document.querySelector('[data-key=\"event.conference_logo\"] .thumb img').naturalWidth > 0")
+    browser.eval("location.hash = '#site'")
+    browser.wait("document.querySelector('#pane-site iframe') && document.querySelector('#pane-site iframe').src")
+    assert browser.eval("document.querySelector('#pane-site iframe').sandbox.contains('allow-scripts')")
+    assert not browser.eval("document.querySelector('#pane-site iframe').sandbox.contains('allow-same-origin')")

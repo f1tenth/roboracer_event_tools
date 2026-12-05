@@ -39,9 +39,9 @@ def changed_value(key: str, value):
     if f.type == "domain":
         return "changed.example.org"
     if f.type == "path":
-        return "images/banner.png"
+        return "images/banner.jpg"
     if f.type == "list":
-        item = {i.key: ("images/banner.png" if i.type == "path" else
+        item = {i.key: ("images/banner.jpg" if i.type == "path" else
                         "2027-01-02" if i.type == "date" else
                         "https://example.org" if i.type == "url" else f"New {i.key}")
                 for i in f.item}
@@ -69,9 +69,13 @@ def test_state_has_everything_the_ui_needs(client, example_copy):
     assert st["problems"] == []
     assert st["computed_dates"]["race"] == {"date": "2026-09-30", "display": "September 30th"}
     assert st["uploads"]["folders"]["images"] and st["uploads"]["max_bytes"] > 0
-    assert st["built"] is False
+    assert st["built"] is False and st["load_error"] is None
+    assert st["content"] == {"port": client.content_port, "prefix": client.content_prefix}
+    core = ["event", "dates", "timeline", "registration", "home", "results", "resources", "site"]
     ids = [s["id"] for s in st["sections"]]
-    assert ids == ["event", "dates", "timeline", "registration", "home", "results", "resources", "site"]
+    assert [i for i in ids if i in core] == core      # other packages' sections may sit between
+    event = next(s for s in st["sections"] if s["id"] == "event")
+    assert "event.conference_name" in event["settings"] and "event.banner_logo_scale" not in event["settings"]
 
 
 def test_state_applies_defaults(run_manager, starter_copy):
@@ -163,7 +167,6 @@ def test_validation_error_writes_nothing(client, example_copy):
     ({"dates.race_day": "30/09/2026"}, "dates.race_day"),
     ({"registration.status": "maybe"}, "registration.status"),
     ({"event.domain": "https://x.org/"}, "event.domain"),
-    ({"event.banner_logo_scale": 0}, "event.banner_logo_scale"),
     ({"registration.show_participants": "yes"}, "registration.show_participants"),
     ({"home.sponsors": [{"name": "A", "logo": "../x.png"}]}, "home.sponsors[0].logo"),
     ({"organizers": [{"name": "A", "shoe_size": "9"}]}, "organizers[0].shoe_size"),
@@ -224,10 +227,10 @@ def test_removed_file_answers_409(client, example_copy):
 def test_two_saves_in_a_row_with_returned_mtime(client):
     first = client.save({"event.year": "2041"})
     assert first.status == 200
-    second = client.post("/api/settings", {"values": {"event.location": "Elsewhere"},
+    second = client.post("/api/settings", {"section": "event", "values": {"event.location": "Elsewhere"},
                                            "expected_mtime": first.json()["mtime"]})
     assert second.status == 200
-    stale = client.post("/api/settings", {"values": {"event.location": "Again"},
+    stale = client.post("/api/settings", {"section": "event", "values": {"event.location": "Again"},
                                           "expected_mtime": first.json()["mtime"]})
     assert stale.status == 409
 
@@ -260,9 +263,10 @@ def test_dates_preview_uses_unsaved_values(client, example_copy):
 
 def test_check_route(client, example_copy):
     assert client.get("/api/check").json() == {"problems": []}
-    (example_copy / "images" / "banner.png").unlink()
+    # The hero photo is images/banner.jpg, or .png (PLAN.md, addendum A2).
+    (example_copy / "images" / "banner.jpg").unlink()
     keys = [p["where"] for p in client.get("/api/check").json()["problems"]]
-    assert "images/banner.png" in keys
+    assert "images/banner.jpg" in keys
 
 
 def test_list_files(client, example_copy):
@@ -296,28 +300,24 @@ def test_list_files_hides_private_and_hidden(client, example_copy):
 def test_build_and_serve_the_site(client, example_copy):
     r = client.post("/api/build")
     assert r.status == 200, r.text
-    body = r.json()
-    report = body["report"]
-    assert body["site"] == "/site/"
+    report = r.json()["report"]
     assert report["pages"], report
     assert report["out_dir"] == "docs"
     for key in ("written", "removed", "unchanged", "warnings"):
         assert key in report
     page = report["pages"][0]
-    served = client.get(f"/site/{page}")
+    served = client.content(f"docs/{page}")          # the content origin, not the manager's
     assert served.status == 200
     assert served.body == (example_copy / "docs" / page).read_bytes()
-    assert served.headers["x-frame-options"] == "SAMEORIGIN"
-    index = client.get("/site/")
+    assert "sandbox" in served.headers["content-security-policy"]
+    index = client.content("docs/")
     assert index.status == 200 and index.body == (example_copy / "docs" / "index.html").read_bytes()
-    assert client.get("/site").status == 301
-    assert client.get(f"/site/{page}", token=None).status == 401
+    assert client.get(f"/site/{page}").status == 404
     assert client.state()["built"] is True
 
 
 def test_site_before_build(client):
-    r = client.get("/site/index.html")
-    assert r.status == 404 and "not built" in r.text
+    assert client.content("docs/index.html").status == 404
 
 
 def test_build_failure_is_reported(client, monkeypatch):
@@ -334,15 +334,16 @@ def test_build_failure_is_reported(client, monkeypatch):
 
 
 def test_event_files_are_served_for_previews(client, example_copy):
-    r = client.get("/files/images/IROS.png")
+    r = client.content("images/IROS.png")
     assert r.status == 200
     assert r.body == (example_copy / "images" / "IROS.png").read_bytes()
     assert r.headers["content-type"] == "image/png"
     assert "sandbox" in r.headers["content-security-policy"]
-    assert client.get("/files/maps/IROS2026.yaml").status == 200
-    assert client.get("/files/images/organizers/Mohamed.jpeg").status == 200
-    assert client.get("/files/images/nothing.png").status == 404
-    assert client.get("/files/images%2Forganizers%2Frahul.jpeg").status == 200
+    assert client.content("maps/IROS2026.yaml").status == 200
+    assert client.content("images/organizers/Mohamed.jpeg").status == 200
+    assert client.content("images/nothing.png").status == 404
+    assert client.content("images%2Forganizers%2Frahul.jpeg").status == 200
+    assert client.get("/files/images/IROS.png").status == 404     # never on the manager origin
 
 
 def test_head_requests(client):

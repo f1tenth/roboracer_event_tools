@@ -1,37 +1,32 @@
-"""Access control: token, cookie, Host and Origin checks; the UI's own files are public."""
+"""Access control: token (header only, no cookie), Host and Origin checks; the UI's own
+files are public. The content origin's checks are in test_review.py."""
 
 from __future__ import annotations
 
 import pytest
 
-PROTECTED_GETS = ["/api/state", "/api/check", "/api/files?dir=images", "/files/images/IROS.png"]
+PROTECTED_GETS = ["/api/state", "/api/check", "/api/files?dir=images"]
 
 
-@pytest.fixture
-def built(client):
-    r = client.post("/api/build")
-    assert r.status == 200, r.text
-    return client
-
-
-@pytest.mark.parametrize("path", PROTECTED_GETS + ["/site/index.html"])
-def test_no_token_is_refused(built, path):
-    r = built.get(path, token=None)
+@pytest.mark.parametrize("path", PROTECTED_GETS)
+def test_no_token_is_refused(client, path):
+    r = client.get(path, token=None)
     assert r.status == 401
     assert b"IROS" not in r.body
 
 
-@pytest.mark.parametrize("path", PROTECTED_GETS + ["/site/index.html"])
-def test_wrong_token_is_refused(built, path):
-    assert built.get(path, token="not-the-token").status == 403
-    assert built.get(path, token=None, cookie="not-the-token").status == 403
-    assert built.get(path, token="").status == 403
+@pytest.mark.parametrize("path", PROTECTED_GETS)
+def test_wrong_token_is_refused(client, path):
+    assert client.get(path, token="not-the-token").status == 403
+    assert client.get(path, token="").status == 403
 
 
-@pytest.mark.parametrize("path", PROTECTED_GETS + ["/site/index.html"])
-def test_right_token_in_header_or_cookie(built, path):
-    assert built.get(path).status == 200
-    assert built.get(path, token=None, cookie=built.token).status == 200
+@pytest.mark.parametrize("path", PROTECTED_GETS)
+def test_only_the_header_carries_the_token(client, path):
+    assert client.get(path).status == 200
+    assert client.get(path, token=None, cookie=client.token).status == 401
+    sep = "&" if "?" in path else "?"
+    assert client.get(f"{path}{sep}token={client.token}", token=None).status == 401
 
 
 def test_post_needs_the_header(client):
@@ -96,19 +91,13 @@ def test_ui_page_headers(client):
     assert js.headers["content-type"].startswith("text/javascript")
 
 
-def test_token_address_sets_cookie_and_redirects(client):
-    r = client.get(f"/?token={client.token}", token=None)
-    assert r.status == 303
-    assert r.headers["location"] == "/"
-    cookie = r.headers["set-cookie"]
-    assert cookie.startswith(f"event_tools_{client.port}={client.token};")
-    assert "SameSite=Strict" in cookie and "Path=/" in cookie
-
-
-def test_wrong_token_address_is_refused(client):
-    r = client.get("/?token=wrong", token=None)
-    assert r.status == 403
-    assert "set-cookie" not in r.headers
+def test_token_address_serves_the_page_and_sets_nothing(client):
+    # The page reads the token from its own address (into sessionStorage) and removes it;
+    # the server neither redirects nor sets a cookie.
+    for address in (f"/?token={client.token}", "/?token=wrong", f"/?launch=x"):
+        r = client.get(address, token=None)
+        assert r.status == 200 and r.headers["content-type"].startswith("text/html")
+        assert "set-cookie" not in r.headers
 
 
 def test_other_methods_are_refused(client):
@@ -137,10 +126,8 @@ def test_server_binds_loopback_only(client):
     assert client.server.server_address[0] == "127.0.0.1"
 
 
-def test_cookie_among_other_local_cookies(client):
+def test_cookies_are_ignored(client):
     others = 'jupyter="{\\"a\\": 1}"; _xsrf=2|abc; broken; '
     header = f"{others}event_tools_{client.port}={client.token}; event_tools_1=x"
-    r = client.get("/api/state", token=None, headers={"Cookie": header})
-    assert r.status == 200
-    header = f"event_tools_{client.port + 1}={client.token}"
     assert client.get("/api/state", token=None, headers={"Cookie": header}).status == 401
+    assert client.get("/api/state", headers={"Cookie": header}).status == 200

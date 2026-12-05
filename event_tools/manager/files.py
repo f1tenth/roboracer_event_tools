@@ -9,6 +9,9 @@ nothing in `private/` is ever served over HTTP as a file.
 
 `EventFiles` gives section route handlers the same confined access, plus atomic
 writes that refuse to overwrite a file changed on disk (see sections/README.md).
+
+Folders and files created inside private/ (private/ itself included) are readable by
+their owner only (0700 and 0600) where the platform has file modes.
 """
 
 from __future__ import annotations
@@ -36,6 +39,17 @@ SERVED_FOLDERS = ("images", "maps")
 
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 _NOT_PORTABLE = re.compile(r'[:*?"<>|]')
+
+
+class _Absent:
+    """The type of ABSENT."""
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+# expected_mtime=ABSENT: the file must not exist yet (a create, never an overwrite).
+ABSENT = _Absent()
 
 
 class PathRefused(Exception):
@@ -127,24 +141,55 @@ def upload_target(event_dir, rel) -> Path:
     return target
 
 
+def make_dirs(folder: Path, *, private: bool = False) -> None:
+    """Create folder and its missing parents. With private, every folder created is
+    readable by its owner only (the target lies in private/, so they all do)."""
+    missing = []
+    p = Path(folder)
+    while not p.exists():
+        missing.append(p)
+        if p.parent == p:
+            break
+        p = p.parent
+    for d in reversed(missing):
+        try:
+            d.mkdir(mode=0o700 if private else 0o777)
+        except FileExistsError:
+            continue
+        if private:
+            try:
+                os.chmod(d, 0o700)
+            except OSError:
+                pass
+
+
 def write_atomic(path: Path, data: bytes, *, private: bool = False,
-                 expected_mtime: float | None = None) -> float:
+                 expected_mtime: float | None | _Absent = None) -> float:
     """Write data to path through a temporary file. Returns the new modification time.
 
-    With expected_mtime, refuses (ChangedOnDisk) when the file's time differs.
+    expected_mtime: None writes in any case; a number refuses (ChangedOnDisk) when the
+    file's modification time differs; ABSENT refuses when the file exists. A file in
+    private/ (private=True) is made readable by its owner only, also when it existed.
     """
-    if expected_mtime is not None:
+    create_only = expected_mtime is ABSENT
+    if create_only:
+        if path.exists() or path.is_symlink():
+            raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten")
+    elif expected_mtime is not None:
         try:
             current = path.stat().st_mtime
         except FileNotFoundError:
             raise ChangedOnDisk(path, f"{path} was removed since it was loaded; not written") from None
         if current != expected_mtime:
             raise ChangedOnDisk(path)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700 if private else 0o777)
-    try:
-        mode = path.stat().st_mode & 0o777
-    except FileNotFoundError:
-        mode = 0o600 if private else 0o644
+    make_dirs(path.parent, private=private)
+    if private:
+        mode = 0o600
+    else:
+        try:
+            mode = path.stat().st_mode & 0o777
+        except FileNotFoundError:
+            mode = 0o644
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f:
@@ -152,7 +197,19 @@ def write_atomic(path: Path, data: bytes, *, private: bool = False,
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        if create_only:
+            try:
+                os.link(tmp, path)          # fails, atomically, when path exists
+            except FileExistsError:
+                raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten") from None
+            except OSError:                 # no hard links on this file system
+                if path.exists():
+                    raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten") from None
+                os.replace(tmp, path)
+            else:
+                os.unlink(tmp)
+        else:
+            os.replace(tmp, path)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -200,9 +257,12 @@ class EventFiles:
     Every method takes a path relative to the event folder. Paths inside private/
     need `private=True`; everything else is refused as `confine` describes.
     Writes are atomic; pass `expected_mtime` (the time you read) to refuse
-    overwriting a file that changed on disk since (raises ChangedOnDisk, which the
-    server answers with 409).
+    overwriting a file that changed on disk since, or `expected_mtime=ABSENT` (also
+    `EventFiles.ABSENT`) to write only when the file does not exist yet. Either refusal
+    raises ChangedOnDisk, which the server answers with 409.
     """
+
+    ABSENT = ABSENT
 
     def __init__(self, event_dir):
         self.dir = Path(event_dir).resolve()
@@ -227,7 +287,7 @@ class EventFiles:
         return json.loads(self.read_text(rel, private=private))
 
     def write_bytes(self, rel: str, data: bytes, *, private: bool = False,
-                    expected_mtime: float | None = None) -> float:
+                    expected_mtime: float | None | _Absent = None) -> float:
         clean_relative(rel, for_writing=True)
         target = self.path(rel, private=private)
         if target == self.dir or target.is_dir():
@@ -236,15 +296,35 @@ class EventFiles:
         return write_atomic(target, data, private=in_private, expected_mtime=expected_mtime)
 
     def write_text(self, rel: str, text: str, *, private: bool = False,
-                   expected_mtime: float | None = None) -> float:
+                   expected_mtime: float | None | _Absent = None) -> float:
         return self.write_bytes(rel, text.encode("utf-8"), private=private,
                                 expected_mtime=expected_mtime)
 
     def write_json(self, rel: str, data, *, private: bool = False,
-                   expected_mtime: float | None = None) -> float:
+                   expected_mtime: float | None | _Absent = None) -> float:
         """Write JSON the way every event file is written (`load.dump_json`)."""
         return self.write_text(rel, dump_json(data), private=private,
                                expected_mtime=expected_mtime)
+
+    def delete(self, rel: str, *, private: bool = False,
+               expected_mtime: float | None = None) -> bool:
+        """Remove a file, with the checks of a write (private/ needs private=True; a
+        folder is refused). A symlink is removed itself, never what it points to.
+        Returns False when there was nothing to remove. With expected_mtime, refuses
+        (ChangedOnDisk) when the file changed since or is gone."""
+        clean = clean_relative(rel)
+        target = self.path(clean, private=private)      # every check of a write
+        named = self.dir / clean
+        if not named.exists() and not named.is_symlink():
+            if expected_mtime is not None:
+                raise ChangedOnDisk(named, f"{named} was removed since it was loaded")
+            return False
+        if target == self.dir or (target.is_dir() and not named.is_symlink()):
+            raise PathRefused(f"{rel!r} is a folder", 400)
+        if expected_mtime is not None and named.stat().st_mtime != expected_mtime:
+            raise ChangedOnDisk(named, f"{named} changed on disk since it was loaded; not removed")
+        os.unlink(named)
+        return True
 
     def list(self, rel: str = "", *, private: bool = False) -> list[dict]:
         """Entries of a folder: name, path, type ("file"/"dir"), size, mtime."""

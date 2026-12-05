@@ -4,6 +4,7 @@ sections/README.md, so the contract's example is tested as written."""
 
 from __future__ import annotations
 
+import http.client
 import re
 import shutil
 import stat
@@ -101,6 +102,9 @@ def test_dropped_in_section_appears_with_its_routes(notes_manager, example_copy)
     first = r.json()["mtime"]
     notes_file = example_copy / "private" / "notes.txt"
     assert notes_file.read_text() == "hello"
+    # a second tab that also loaded while the file was missing may not overwrite it
+    other_tab = c.post("/api/sections/notes/notes", {"text": "other tab", "mtime": None})
+    assert other_tab.status == 409 and notes_file.read_text() == "hello"
     assert stat.S_IMODE(notes_file.stat().st_mode) == 0o600
     assert c.get("/api/sections/notes/notes").json() == {"text": "hello", "mtime": first}
 
@@ -114,7 +118,14 @@ def test_dropped_in_section_appears_with_its_routes(notes_manager, example_copy)
     assert c.post("/api/sections/notes/notes", {"text": 3}).status == 400
     assert c.post("/api/sections/notes/notes", {"text": "x"}, token=None, cookie=c.token).status == 401
     assert c.get("/api/sections/notes/notes", token=None).status == 401
-    assert c.get("/files/private/notes.txt").status == 403
+    assert c.get("/files/private/notes.txt").status == 404     # no event files on this origin
+    content = c.state()["content"]
+    conn = http.client.HTTPConnection("127.0.0.1", content["port"], timeout=10)
+    conn.request("GET", f"/{content['prefix']}/private/notes.txt",
+                 headers={"Host": f"127.0.0.1:{content['port']}"})
+    leaked = conn.getresponse()
+    assert leaked.status in (403, 404) and b"second" not in leaked.read()
+    conn.close()
     assert c.get("/api/sections/broken/anything").status == 404
     assert c.get("/api/sections/notes/missing").status == 404
     assert c.post("/api/sections/notes/notes", {"text": "x"}, headers={"Origin": "http://evil.example"}).status == 403

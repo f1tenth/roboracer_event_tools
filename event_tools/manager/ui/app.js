@@ -2,7 +2,7 @@
 // sections the server reports, and mounts each section's script on first visit.
 // The contract between this file and section scripts is in sections/README.md.
 
-import { api, onUnauthorized, token } from "./api.js";
+import { api, onUnauthorized, startSession, token } from "./api.js";
 import * as forms from "./forms.js";
 
 const { h } = forms;
@@ -14,6 +14,7 @@ const app = {
   dirty: new Set(),     // ids of sections with unsaved changes
   folders: new Map(),   // folder -> Promise of GET /api/files
   current: null,
+  saving: Promise.resolve(),   // saves of event.json run one after the other
 };
 
 // What the shared form renderer needs from the application.
@@ -22,7 +23,8 @@ const env = {
   get uploads() { return app.state.uploads; },
   api,
   message,
-  fileUrl,
+  fileUrl: contentUrl,
+  contentUrl,
   listFolder(folder) {
     if (!app.folders.has(folder)) {
       app.folders.set(folder, api.get("/api/files", { dir: folder })
@@ -33,8 +35,12 @@ const env = {
   invalidateFolder(folder) { app.folders.delete(folder); },
 };
 
-function fileUrl(path) {
-  return `/files/${String(path).split("/").map(encodeURIComponent).join("/")}`;
+// The address of an event file (images/..., maps/..., docs/...) on the content origin:
+// another port, which serves event files sandboxed and never sees the token.
+function contentUrl(path) {
+  const c = app.state.content;
+  const rel = String(path).replace(/^\/+/, "").split("/").map(encodeURIComponent).join("/");
+  return `${location.protocol}//${location.hostname}:${c.port}/${c.prefix}/${rel}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -86,7 +92,7 @@ function titleOf(id) {
 // ---------------------------------------------------------------------------
 
 function renderHeader() {
-  const ev = app.state.settings.event || {};
+  const ev = (app.state.settings && app.state.settings.event) || {};
   const name = [ev.conference_name, ev.year].filter(Boolean).join(" ");
   $("#event-name").textContent = [name, ev.race_number && `${ev.race_number} Roboracer race`].filter(Boolean).join(" · ");
   $("#event-dir").textContent = app.state.event_dir;
@@ -135,9 +141,18 @@ function sectionPath(sec, path) {
   return `/api/sections/${sec.id}/${String(path).replace(/^\/+/, "")}`;
 }
 
-async function saveSettings(sec, values) {
+// Saves wait for the one before: each sends the modification time the previous one
+// returned, so two quick saves never look like a change on disk.
+function saveSettings(sec, values) {
+  const run = app.saving.then(() => saveNow(sec, values));
+  app.saving = run.catch(() => {});
+  return run;
+}
+
+async function saveNow(sec, values) {
   try {
     const res = await api.post("/api/settings", {
+      section: sec.id,
       values,
       expected_mtime: app.state.mtimes["event.json"] ?? null,
     });
@@ -179,15 +194,18 @@ function makeContext(sec, pane) {
     route: {
       get: (path, query) => api.get(sectionPath(sec, path), query),
       post: (path, body, query) => api.post(sectionPath(sec, path), body, query),
+      download: (path, query, filename) => api.download(sectionPath(sec, path), query, filename),
       url: (path, query) => api.url(sectionPath(sec, path), query),
     },
+    download: (path, query, filename) => api.download(path, query, filename),
     setDirty: (flag) => setDirty(sec.id, flag),
     isDirty: () => app.dirty.has(sec.id),
     message,
     saveSettings: (values) => saveSettings(sec, values),
     showConflict,
     onStateChange: (callback) => { pane.listeners.add(callback); },
-    fileUrl,
+    contentUrl,
+    fileUrl: contentUrl,
     reload: (options) => reload(options),
     forms: {
       h,
@@ -249,6 +267,22 @@ async function show(id, { initial = false } = {}) {
   window.scrollTo(0, 0);
 }
 
+function renderLoadError() {
+  const old = document.getElementById("load-error");
+  if (old) old.remove();
+  const st = app.state;
+  if (!st.load_error) return;
+  const box = h("div", { class: "notice error", id: "load-error", role: "alert" },
+    h("h1", {}, st.settings ? "Some of the event's files cannot be read" : "event.json cannot be read"),
+    h("p", {}, st.load_error),
+    h("p", {}, st.settings
+      ? "The sections below still work. Fix the file in an editor, then reload."
+      : "Fix event.json in an editor, then reload. Nothing can be edited until it can be read."),
+    h("button", { type: "button", class: "btn", onclick: () => (st.settings ? reload() : location.reload()) },
+      "Reload from disk"));
+  $("#main").prepend(box);
+}
+
 async function reload({ ask = true } = {}) {
   if (ask && app.dirty.size && !window.confirm("Reload the event from disk? Unsaved changes will be lost.")) return;
   try {
@@ -259,7 +293,12 @@ async function reload({ ask = true } = {}) {
   }
   app.folders.clear();
   app.dirty.clear();
+  if (!app.state.settings) {
+    location.reload();
+    return;
+  }
   renderHeader();
+  renderLoadError();
   for (const p of app.panes.values()) {
     const sec = app.state.sections.find((s) => s.id === p.sec.id);
     if (sec) { p.sec = sec; await mountPane(p); }
@@ -274,6 +313,7 @@ async function reload({ ask = true } = {}) {
 
 async function boot() {
   onUnauthorized(showNoAccess);
+  await startSession();
   if (!token()) {
     showNoAccess();
     return;
@@ -292,7 +332,12 @@ async function boot() {
   }
   $("#main").replaceChildren();
   renderHeader();
+  if (!app.state.settings) {
+    renderLoadError();
+    return;
+  }
   renderNav();
+  renderLoadError();
   $("#conflict").addEventListener("close", () => {
     if ($("#conflict").returnValue === "reload") reload({ ask: false });
   });

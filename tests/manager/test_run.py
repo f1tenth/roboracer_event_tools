@@ -50,7 +50,9 @@ def test_run_opens_the_browser_when_asked(example_copy, interrupted, opened, cap
     deadline = time.time() + 5
     while not opened and time.time() < deadline:
         time.sleep(0.02)
-    assert opened == [interrupted[0].url]
+    # a one-time launch code, never the token (command lines are visible to all users)
+    assert len(opened) == 1 and "/?launch=" in opened[0]
+    assert interrupted[0].token not in opened[0]
 
 
 def test_cli_manage(example_copy, interrupted, opened, capsys):

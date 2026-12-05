@@ -1,22 +1,48 @@
 // Requests to the Event Manager server.
 //
-// The server set the cookie event_tools_<port> when the page was opened with the
-// token in its address. GET requests (and <img>, <iframe>) are authorised by that
-// cookie; every request made here also repeats the token in the X-Event-Tools-Token
-// header, which the server requires for POST requests.
+// The access token lives only in this page: in memory and in sessionStorage, which the
+// browser keeps per tab and per port. It reaches the page once, from the address:
+// `?token=...` (the address printed in the terminal) is stored as it is; `?launch=...`
+// (the one-time code of the address the manager opened) is exchanged for the token with
+// POST /api/session. Either is removed from the address bar at once. Every request then
+// carries the token in the X-Event-Tools-Token header; there is no cookie.
 
-const COOKIE = `event_tools_${location.port}`;
 const HEADER = "X-Event-Tools-Token";
+const STORE = "event-tools-token";
 
+let memoryToken = "";
 let unauthorizedHandler = null;
+
+function remember(value) {
+  memoryToken = value;
+  try { sessionStorage.setItem(STORE, value); } catch { /* the page still works this load */ }
+}
 
 /** The access token of this session, or "" when the page was opened without it. */
 export function token() {
-  for (const part of document.cookie.split(";")) {
-    const [name, ...rest] = part.trim().split("=");
-    if (name === COOKIE) return decodeURIComponent(rest.join("="));
+  if (memoryToken) return memoryToken;
+  try { memoryToken = sessionStorage.getItem(STORE) || ""; } catch { memoryToken = ""; }
+  return memoryToken;
+}
+
+/** Take the token (or launch code) from the address, then remove it from there. */
+export async function startSession() {
+  const params = new URLSearchParams(location.search);
+  const given = params.get("token");
+  const launch = params.get("launch");
+  if (given !== null || launch !== null) history.replaceState(null, "", location.pathname + location.hash);
+  if (given) {
+    remember(given);
+  } else if (launch) {
+    try {
+      const res = await fetch("/api/session", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ launch }), credentials: "omit", cache: "no-store",
+      });
+      if (res.ok) remember((await res.json()).token);
+    } catch { /* no token: the page says what to do */ }
   }
-  return "";
+  return token();
 }
 
 /** Called when the server answers 401 (no token) or 403 for a wrong token. */
@@ -45,7 +71,7 @@ export function url(path, query) {
   return text ? `${path}${path.includes("?") ? "&" : "?"}${text}` : path;
 }
 
-async function request(method, path, { query, json, body, contentType } = {}) {
+async function send(method, path, { query, json, body, contentType } = {}) {
   const headers = { [HEADER]: token() };
   let payload = body;
   if (json !== undefined) {
@@ -56,27 +82,58 @@ async function request(method, path, { query, json, body, contentType } = {}) {
   }
   let res;
   try {
-    res = await fetch(url(path, query), {
-      method, headers, body: payload, credentials: "same-origin", cache: "no-store",
-    });
+    res = await fetch(url(path, query), { method, headers, body: payload, credentials: "omit", cache: "no-store" });
   } catch (e) {
     throw new ApiError(0, { error: "The Event Manager did not answer. Is it still running?" });
   }
+  return res;
+}
+
+async function fail(res) {
   const type = res.headers.get("Content-Type") || "";
   let data = null;
   if (type.includes("application/json")) {
     try { data = await res.json(); } catch { data = null; }
   } else {
     const text = await res.text();
-    data = res.ok ? text : { error: text.trim() || res.statusText };
+    data = { error: text.trim() || res.statusText };
   }
-  if (!res.ok) {
-    const err = new ApiError(res.status, data);
-    const wrongToken = res.status === 403 && /token/i.test(err.message);
-    if ((res.status === 401 || wrongToken) && unauthorizedHandler) unauthorizedHandler(err);
-    throw err;
+  const err = new ApiError(res.status, data);
+  const wrongToken = res.status === 403 && /token/i.test(err.message);
+  if ((res.status === 401 || wrongToken) && unauthorizedHandler) unauthorizedHandler(err);
+  return err;
+}
+
+async function request(method, path, options) {
+  const res = await send(method, path, options);
+  if (!res.ok) throw await fail(res);
+  const type = res.headers.get("Content-Type") || "";
+  if (type.includes("application/json")) {
+    try { return await res.json(); } catch { return null; }
   }
-  return data;
+  return res.text();
+}
+
+function filenameOf(disposition) {
+  const m = /filename="([^"]+)"/.exec(disposition || "");
+  return m ? m[1] : "";
+}
+
+/** GET path?query with the token and save the answer as a file (an <a href> cannot
+ *  carry the token). Resolves to the file name used. */
+async function download(path, query, filename) {
+  const res = await send("GET", path, { query });
+  if (!res.ok) throw await fail(res);
+  const blob = await res.blob();
+  const name = filename || filenameOf(res.headers.get("Content-Disposition")) || "download";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  return name;
 }
 
 export const api = {
@@ -90,6 +147,9 @@ export const api = {
     body: file,
     contentType: "application/octet-stream",
   }),
-  /** URL for <img src>, <a href> or <iframe src>; the cookie authorises it. */
+  /** GET path?query with the token and save the answer as a file. */
+  download,
+  /** path + query as a URL string. It carries no token: the manager answers it only
+   *  through api.get/post/download, never as <img src>, <a href> or <iframe src>. */
   url,
 };
