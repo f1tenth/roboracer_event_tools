@@ -48,7 +48,7 @@ def test_state_of_the_example(client, example_copy):
     assert st["mtime"] == (example_copy / "bracket.json").stat().st_mtime
     assert st["code"] == structure_code(b["structure"], b["seeds"])
     assert st["structure_errors"] == []
-    assert st["title"] == "Roboracer IROS 2026"
+    assert st["title"] == "RoboRacer IROS 2026"
     assert len(st["teams"]) == 9 and st["teams"][0]["members"]
 
 
@@ -201,6 +201,54 @@ def test_starter_has_no_bracket_and_too_few_teams(run_manager, starter_copy):
     assert r.status == 422
     assert {p["key"] for p in r.json()["problems"]} >= {"seeds", "structure"}
     assert not (starter_copy / "bracket.json").exists()
+
+
+def test_a_null_structure_with_results_keeps_them_when_it_does_not_change(client, example_copy):
+    """bracket.json may store "structure": null (the bracket is then generated from the seeds).
+    A save that keeps the effective structure and the seeds never asks to clear results: the
+    page sends the text it generated for the stored null, and the server compares codes."""
+    path = example_copy / "bracket.json"
+    b = bracket_json(example_copy)
+    generated = b["structure"]                      # what the engine generates for 9 teams
+    b["structure"] = None
+    path.write_text(json.dumps(b))
+    st = client.get(f"{BASE}/state").json()
+    assert st["code"] is None and st["bracket"]["results"]
+
+    setup = dict(setup_of(b), structure=generated)
+    setup["timing"] = dict(b["timing"], start="11:00")
+    body = {"setup": setup, "mtime": st["mtime"], "clear_results": False, "effective_structure": generated}
+    r = client.post(f"{BASE}/setup", body)
+    assert r.status == 200, r.text
+    saved = bracket_json(example_copy)
+    assert saved["timing"]["start"] == "11:00" and saved["structure"] == generated
+    assert saved["results"] == b["results"], "the results stay"
+
+    # a real change of the effective structure still asks first
+    b2 = dict(saved, structure=None)
+    path.write_text(json.dumps(b2))
+    st = client.get(f"{BASE}/state").json()
+    races, _ = parse_text(generated)
+    races[0].slots.reverse()
+    changed = dict(setup, structure=to_text(races))
+    r = client.post(f"{BASE}/setup", {"setup": changed, "mtime": st["mtime"], "effective_structure": generated})
+    assert r.status == 428 and r.json()["results"] == 10
+    # an effective structure that does not fit the stored seeds is not trusted
+    r = client.post(f"{BASE}/setup", {"setup": setup, "mtime": st["mtime"], "effective_structure": "A GF: #1 #2"})
+    assert r.status == 428
+
+
+def test_a_create_never_overwrites_a_bracket_that_appeared(client, example_copy, monkeypatch):
+    """The page saw no bracket.json; one appears between the check and the write."""
+    from event_tools.manager.files import EventFiles
+    b = bracket_json(example_copy)
+    path = example_copy / "bracket.json"
+    original = path.read_bytes()
+    real = EventFiles.mtime
+    monkeypatch.setattr(EventFiles, "mtime", lambda self, rel, **kw: None if rel == "bracket.json" else real(self, rel, **kw))
+    r = client.post(f"{BASE}/setup", {"setup": setup_of(b), "mtime": None, "clear_results": False})
+    assert r.status == 409
+    assert path.read_bytes() == original
 
 
 # ---------------------------------------------------------------------------
@@ -475,4 +523,4 @@ def test_a_bracket_only_folder(run_manager, example_copy, tmp_path):
 
     # without a title the stand-alone bracket has a generic name
     setup["title"] = ""
-    assert post_setup(c, setup).json()["title"] == "Roboracer bracket"
+    assert post_setup(c, setup).json()["title"] == "RoboRacer bracket"

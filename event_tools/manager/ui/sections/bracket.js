@@ -55,7 +55,8 @@ export async function mount(element, context) {
       },
       seeds: Array.isArray(b.seeds) ? b.seeds.map(String) : [],
       scores: b.scores && typeof b.scores === "object" ? Object.fromEntries(Object.entries(b.scores).map(([k, v]) => [k, v == null ? "" : String(v)])) : {},
-      structure: typeof b.structure === "string" ? b.structure : "",
+      // a stored null shows the structure the viewer generates for it (effectiveText)
+      structure: typeof b.structure === "string" && b.structure.trim() ? b.structure : effectiveText(b),
       order: Array.isArray(b.order) ? b.order.map(String) : null,
       timing: {
         date: tm.date ?? DEFAULT_TIMING.date, start: tm.start ?? DEFAULT_TIMING.start,
@@ -64,6 +65,21 @@ export async function mount(element, context) {
         breaks: (Array.isArray(tm.breaks) ? tm.breaks : []).map((x) => ({ after: x.after ?? 1, min: x.min ?? 15, label: x.label ?? "Break" })),
       },
     };
+  }
+
+  // The structure text a bracket.json runs with: the stored text when it fits the stored
+  // seeds, else the one the viewer generates in its place (as RRBracket.derive does), for a
+  // stored null or a text that does not fit.
+  function effectiveText(b) {
+    b = b || {};
+    const seeds = Array.isArray(b.seeds) ? b.seeds.map(String) : [];
+    const n = new Set(seeds).size;
+    const text = typeof b.structure === "string" ? b.structure : "";
+    if (text.trim()) {
+      const p = Core.parseText(text);
+      if (!p.errors.length && !Core.validate(p.races, n).length) return text;
+    }
+    return n >= 2 ? Core.toText(Core.generate(n, Core.normFormat(b.format))) : "";
   }
 
   function newSetup() {
@@ -132,7 +148,13 @@ export async function mount(element, context) {
   const resultCount = () => Object.values(savedResults()).filter((heats) => Array.isArray(heats) && heats.some((x) => Array.isArray(x) && x.length)).length;
   const source = () => (st.bracket && st.bracket.results_source && typeof st.bracket.results_source === "object" ? st.bracket.results_source : {});
   const sheetSet = () => String(source().csv_url || "").trim() !== "";
-  const savedCode = () => st.code;
+  // The sheet code of what the saved bracket runs with (also for a stored null structure).
+  const savedCode = () => {
+    if (!st.exists) return null;
+    const text = effectiveText(st.bracket);
+    return text ? Core.structureCode(text, (st.bracket.seeds || []).map(String)) : null;
+  };
+  const storesNoStructure = () => st.exists && !(typeof st.bracket.structure === "string" && st.bracket.structure.trim());
   const draftCode = () => {
     const p = parsed();
     return p.errors.length ? null : Core.structureCode(p.races, draft.seeds);
@@ -599,7 +621,10 @@ export async function mount(element, context) {
     saveStatus.className = "save-status";
     saveStatus.textContent = "Saving…";
     try {
-      const res = await context.route.post("setup", { setup: payload(draft), mtime: st.exists ? st.mtime : null, clear_results: clear });
+      const res = await context.route.post("setup", {
+        setup: payload(draft), mtime: st.exists ? st.mtime : null, clear_results: clear,
+        effective_structure: st.exists ? effectiveText(st.bracket) : null,
+      });
       const created = !st.exists;
       st = res;
       draft = setupOf(st.bracket);
@@ -676,8 +701,8 @@ export async function mount(element, context) {
     }
     const b = st.bracket;
     const seeds = Array.isArray(b.seeds) ? b.seeds.length : 0;
-    let races = null;
-    if (!st.structure_errors.length && typeof b.structure === "string") races = Core.parseText(b.structure).races;
+    const running = effectiveText(b);
+    const races = running ? Core.parseText(running).races : null;
     const src = source();
     const sheetText = src.frozen ? "Results are frozen in bracket.json." : sheetSet() ? "Results are read live from the results sheet." : "No results sheet: results come from bracket.json.";
     put(overview, 
@@ -688,8 +713,11 @@ export async function mount(element, context) {
         h("div", {}, h("dt", {}, "Results"), h("dd", {}, `${resultCount()} race${resultCount() === 1 ? "" : "s"}`)),
         h("div", {}, h("dt", {}, "Sheet code"), h("dd", { class: "brk-code" }, st.code ? `bracket:${st.code}` : "–"))),
       h("p", { class: "muted" }, sheetText, st.has_event ? "" : " This folder has no event.json: the bracket stands alone (export it with `event-tools bracket export`)."),
-      st.structure_errors.length ? h("ul", { class: "problem-list" }, st.structure_errors.slice(0, 5).map((e) =>
-        h("li", { class: "error" }, h("span", { class: "level" }, "error"), `bracket.json: ${e}`))) : null);
+      storesNoStructure()
+        ? h("p", { class: "brk-note" }, "bracket.json stores no structure, so the bracket is generated from the seeds and the "
+          + "format: the generated one is shown under Structure. Save the setup to store it; the results sheet is made from the stored structure.")
+        : st.structure_errors.length ? h("ul", { class: "problem-list" }, st.structure_errors.slice(0, 5).map((e) =>
+          h("li", { class: "error" }, h("span", { class: "level" }, "error"), `bracket.json: ${e}`))) : null);
   }
 
   // -------------------------------------------------------------------------
@@ -758,7 +786,8 @@ export async function mount(element, context) {
     const valid = st.code && !st.structure_errors.length;
     xlsxBtn.disabled = dirty || !valid;
     xlsxNote.textContent = dirty ? "Save the bracket setup first: the sheet is made from the saved bracket."
-      : !valid ? "The saved bracket has no valid structure yet."
+      : storesNoStructure() ? "bracket.json stores no structure yet: save the setup to store the generated one, then make the sheet."
+        : !valid ? "The saved bracket has no valid structure yet."
         : `The sheet lists every heat in running order and carries the code bracket:${st.code}.`;
     const src = source();
     put(frozenLine);
@@ -839,7 +868,9 @@ export async function mount(element, context) {
     const data = { title: st.title, bracket: st.bracket, teams: st.teams };
     const state = View.toState(data);
     const D = View.derive(state);
-    const rep = View.readSheet(res.text, { races: D.races, teams: state.teams, format: state.format, order: D.order, code: D.code });
+    // exactly the viewer's reading: the names the sheet was written with count too
+    const rep = View.readSheet(res.text, { races: D.races, teams: state.teams, format: state.format, order: D.order, code: D.code,
+      sheetNames: state.source.sheetNames });
     const out = [h("p", { class: "help" }, `Read ${Math.max(1, Math.round(res.bytes / 1024))} KB from `, h("code", {}, res.url),
       ` at ${new Date(res.fetched * 1000).toLocaleTimeString()}.`)];
     if (rep.error) {
@@ -852,7 +883,8 @@ export async function mount(element, context) {
     // row by row
     const rows = View.parseCSV(res.text);
     const loose = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
-    let hi = rows.findIndex((r) => r.some((c) => loose(c) === "race"));
+    // the header is the first row with "Race", "Heat" and "1st" cells, as the viewer finds it
+    const hi = rows.findIndex((r) => ["race", "heat", "1st"].every((name) => r.some((c) => loose(c) === name)));
     const head = rows[hi] || [];
     const col = { race: head.findIndex((c) => loose(c) === "race"), heat: head.findIndex((c) => loose(c) === "heat"), places: [] };
     head.forEach((c, j) => { const m = /^(\d+)(st|nd|rd|th)$/.exec(loose(c)); if (m) col.places.push([Number(m[1]), j]); });

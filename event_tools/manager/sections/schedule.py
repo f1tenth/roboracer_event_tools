@@ -67,14 +67,6 @@ MAX_SHEET_BYTES = 2 * 1024 * 1024
 PREVIEW_TEMPLATE = "race_schedule.html"
 PREVIEW_BLOCK = "content"
 
-# Headings the old manager gave the competition days when it imported them.
-DAY_LABELS = {
-    "track_setup": "Track Setup",
-    "team_training": "Team Training",
-    "qualification": "Qualification / Time Trials",
-    "race": "Race Day",
-}
-
 _HHMM = re.compile(r"^\d{2}:\d{2}$")
 _WORDS = {"Close", "Tbd", "TBA"}
 
@@ -111,25 +103,10 @@ def auto_groups(req):
 # ---------------------------------------------------------------------------
 
 def timeline_days(settings: dict) -> tuple[list[dict], list[str]]:
-    """The enabled competition days with their computed dates, and notes about them."""
-    from ...event import schema
-    from ...event.dates import computed_dates
-    dates = computed_dates(settings)
-    comp = settings.get("competition_days") if isinstance(settings.get("competition_days"), dict) else {}
-    days, notes = [], []
-    for key, label, _text in schema.COMPETITION_DAYS:
-        day = comp.get(key) if isinstance(comp.get(key), dict) else {}
-        if day.get("enabled", True) is False:
-            continue
-        date = dates.get(key, {}).get("date", "")
-        override = str(day.get("date_override") or "").strip()
-        if not date:
-            notes.append(f"{label}: no computed date (set a valid race day in Dates).")
-        elif override:
-            notes.append(f"{label}: the timeline shows the override “{override}”; "
-                         f"the computed date {date} was used. Change it below if needed.")
-        days.append({"date": date, "label": DAY_LABELS.get(key, label)})
-    return days, notes
+    """The enabled competition days with their dates (an override when it reads as a date,
+    else the computed date), and notes about them: schedule.event_days."""
+    from ... import schedule as sched
+    return sched.event_days(settings)
 
 
 def days_from_timeline(req):
@@ -188,17 +165,7 @@ def _problem(level: str, message: str, line: int | None = None, column: str = ""
     return {"level": level, "line": line, "column": column, "message": message}
 
 
-def _date_readable(value: str) -> bool:
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):   # what schedule._day_heading reads
-        try:
-            datetime.strptime(value, fmt)
-            return True
-        except ValueError:
-            continue
-    return False
-
-
-def analyse_sheet(data: bytes, team_names: dict[str, str]) -> dict:
+def analyse_sheet(data: bytes, team_names: dict[str, str], settings: dict | None = None) -> dict:
     """Read schedule.csv's bytes as the site does and point out what is wrong.
 
     Returns {"columns", "rows", "problems", "skipped", "readable"}. rows are what
@@ -231,7 +198,6 @@ def analyse_sheet(data: bytes, team_names: dict[str, str]) -> dict:
     # session, team, start, end or notes is a spacer and is skipped).
     reader = csv.reader(io.StringIO(text, newline=""))
     lines: list[int] = []
-    raw_rows: list[dict] = []
     try:
         header = next(reader, [])
         header_line_end = reader.line_num
@@ -260,7 +226,6 @@ def analyse_sheet(data: bytes, team_names: dict[str, str]) -> dict:
                 out["skipped"] += 1
                 continue
             lines.append(start_line)
-            raw_rows.append({"Date": get("Date"), "Start": get("Start"), "End": get("End")})
     except csv.Error as e:
         problems.append(_problem("error", f"not a readable CSV file ({e})", reader.line_num or None))
         return out
@@ -278,25 +243,21 @@ def analyse_sheet(data: bytes, team_names: dict[str, str]) -> dict:
     out["readable"] = True
     if len(rows) != len(lines):        # cannot happen while the rule above matches
         lines = [None] * len(rows)
-        raw_rows = [{}] * len(rows)
 
     bad_times: list[tuple[int | None, str, str]] = []
-    for row, line, raw in zip(rows, lines, raw_rows):
+    for row, line in zip(rows, lines):
         kind = "slot" if row.is_slot else ("all day" if row.is_all_day else "block")
         out["rows"].append(dict(_row_json(row), line=line, kind=kind,
                                 team_name=team_names.get(row.team, "") if row.team else ""))
-        if not row.date:
-            problems.append(_problem("error", "no date, and no row above gives one: the row is not "
-                                     "shown on the page", line, "Date"))
-        elif raw.get("Date") and not _date_readable(row.date):
-            problems.append(_problem("warning", f"the date “{row.date}” is not YYYY-MM-DD; "
-                                     "its day heading shows it as written", line, "Date"))
         for col, value in (("Start", row.start), ("End", row.end)):
             if value and not _HHMM.match(value) and value not in _WORDS:
                 bad_times.append((line, col, value))
         a, b = sched.parse_minutes(row.start), sched.parse_minutes(row.end)
         if _HHMM.match(row.start) and _HHMM.match(row.end) and a is not None and b is not None and b < a:
             problems.append(_problem("warning", f"ends ({row.end}) before it starts ({row.start})", line, "End"))
+    # dates: the one check of schedule.py, also used by `event-tools check` and the site
+    for p in sched.date_problems(rows, settings):
+        problems.append(_problem(p["level"], p["message"], lines[p["index"]], "Date"))
     if bad_times:
         first = bad_times[0]
         problems.append(_problem(
@@ -316,7 +277,7 @@ def _sheet_state(req) -> dict:
                 "problems": [], "skipped": 0, "readable": False}
     mtime = req.files.mtime(SHEET)
     data = req.files.read_bytes(SHEET)
-    info = analyse_sheet(data, names)
+    info = analyse_sheet(data, names, req.event().settings)
     return dict(info, exists=True, mtime=mtime, size=len(data))
 
 
@@ -334,7 +295,8 @@ def replace_sheet(req):
     data = body["text"].encode("utf-8")
     if len(data) > MAX_SHEET_BYTES:
         raise ApiError(413, f"the file is larger than {MAX_SHEET_BYTES // 1048576} MB; is it the schedule sheet?")
-    info = analyse_sheet(data, req.event().team_names())
+    event = req.event()
+    info = analyse_sheet(data, event.team_names(), event.settings)
     if not info["readable"]:
         raise ApiError(422, "not saved: the file is not a schedule sheet the site can read",
                        problems=info["problems"])
@@ -342,7 +304,8 @@ def replace_sheet(req):
     if shown is None and current is not None:
         raise ApiError(409, f"{SHEET} appeared on disk since it was shown; it was not overwritten",
                        file=SHEET)
-    req.files.write_bytes(SHEET, data, expected_mtime=shown)
+    # null: the page saw no file, so it must still not exist (ABSENT), never "anything" (None)
+    req.files.write_bytes(SHEET, data, expected_mtime=req.files.ABSENT if shown is None else shown)
     return _sheet_state(req)
 
 

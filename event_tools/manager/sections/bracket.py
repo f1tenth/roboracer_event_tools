@@ -16,12 +16,15 @@ Routes (under /api/sections/bracket/)
 ------
 GET  state        {exists, bracket, mtime, teams, title, has_event, code, structure_errors}
 POST setup        {"setup": {title, format, seeds, scores, structure, order, timing},
-                  "mtime": t, "clear_results": bool} writes those keys and keeps the
-                  rest. t is state.mtime (null to create bracket.json). 422 {problems}
-                  when a value is wrong (an invalid structure among them). 428
-                  {needs_confirm, results, sheet} when the structure or the seeds change
-                  the sheet code while results or a sheet exist: send clear_results to
-                  apply the change and clear the results.
+                  "mtime": t, "clear_results": bool, "effective_structure": text} writes
+                  those keys and keeps the rest. t is state.mtime (null to create
+                  bracket.json). 422 {problems} when a value is wrong (an invalid structure
+                  among them). 428 {needs_confirm, results, sheet} when the effective
+                  structure or the seeds change the sheet code while results or a sheet
+                  exist: send clear_results to apply the change and clear the results. The
+                  effective structure is the stored text, or, when bracket.json stores null
+                  (or a text that does not fit its seeds), the text the page generated for
+                  it, sent as effective_structure.
 POST results      {"results": {race id: [[team ids], ...]}, "mtime": t} writes results.
 POST source       {"link", "refresh_seconds", "frozen" (optional), "mtime"} stores
                   results_source (other keys of it are kept); a Google Sheets share link
@@ -105,6 +108,23 @@ def _code(bracket: dict | None) -> str | None:
     return structure_code(text, [str(s) for s in seeds])
 
 
+def _effective_code(bracket: dict, page_text) -> str | None:
+    """The sheet code of the structure the bracket actually runs with, or None.
+
+    That is the stored text when it fits the stored seeds. A stored null (or a text that
+    does not fit) makes the viewer generate a structure, which Python cannot do: the page
+    sends the text it generated (`page_text`), which counts when it fits the seeds."""
+    from ...bracket.structure import parse_text, structure_code, validate
+    seeds = [str(s) for s in bracket.get("seeds", [])] if isinstance(bracket.get("seeds"), list) else []
+    n = len(dict.fromkeys(seeds))
+    for text in (bracket.get("structure"), page_text):
+        if isinstance(text, str) and text.strip():
+            races, errors = parse_text(text)
+            if not errors and not validate(races, n):
+                return structure_code(text, seeds)
+    return None
+
+
 def _structure_errors(bracket: dict | None) -> list[str]:
     from ...bracket.structure import StructureError, bracket_races
     if not isinstance(bracket, dict):
@@ -135,9 +155,10 @@ def state(req):
     return _state(req.event())
 
 
-def _check_mtime(req, given, *, creating_ok: bool = True) -> float | None:
-    """The mtime to pass to save_bracket; raises 409 when the file differs from what the
-    page loaded (or appeared since the page saw none)."""
+def _check_mtime(req, given, *, creating_ok: bool = True):
+    """What the write must find on disk: the mtime the page loaded, or files.ABSENT when the
+    page saw no bracket.json (a create, never an overwrite). Raises 409 when the file
+    differs from what the page loaded (or appeared since the page saw none)."""
     if given is not None and (isinstance(given, bool) or not isinstance(given, (int, float))):
         raise ApiError(400, "mtime must be a number or null")
     current = req.files.mtime(FILE)
@@ -145,7 +166,7 @@ def _check_mtime(req, given, *, creating_ok: bool = True) -> float | None:
         if current is not None or not creating_ok:
             raise ApiError(409, f"{FILE} exists on disk but the page did not load it; reload",
                            file=FILE)
-        return None
+        return req.files.ABSENT
     if current != given:
         what = "was removed" if current is None else "changed on disk"
         raise ApiError(409, f"{FILE} {what} since it was loaded; it was not overwritten", file=FILE)
@@ -158,9 +179,15 @@ def _require_bracket(event) -> dict:
     return copy.deepcopy(event.bracket)
 
 
-def _save(req, bracket: dict, mtime) -> dict:
+def _save(req, bracket: dict, expected) -> dict:
+    """Write bracket.json; `expected` is what _check_mtime returned."""
     from ...event.load import save_bracket
-    save_bracket(req.event_dir, bracket, mtime)
+    if expected is req.files.ABSENT:
+        # event.load.save_bracket has no "must not exist" check; this write has, and
+        # writes the file the same way (load.dump_json)
+        req.files.write_json(FILE, bracket, expected_mtime=req.files.ABSENT)
+    else:
+        save_bracket(req.event_dir, bracket, expected)
     return _state(req.event())
 
 
@@ -342,7 +369,8 @@ def save_setup(req):
     bracket.setdefault("results_source", dict(DEFAULT_SOURCE))
     bracket.setdefault("results", {})
 
-    old_code, new_code = _code(old), structure_code(clean["structure"], clean["seeds"])
+    old_code = _effective_code(old, body.get("effective_structure")) if old else None
+    new_code = structure_code(clean["structure"], clean["seeds"])
     results = old.get("results") if isinstance(old.get("results"), dict) else {}
     n_results = sum(1 for heats in results.values() if heats)
     source = old.get("results_source") if isinstance(old.get("results_source"), dict) else {}

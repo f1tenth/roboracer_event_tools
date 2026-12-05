@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass, field
+from datetime import date as _date
 from datetime import datetime
 from pathlib import Path
 
@@ -67,15 +69,193 @@ def normalize_time(value: str) -> str:
     return format_minutes(mins) if mins is not None else v
 
 
+# ---------------------------------------------------------------------------
+# Dates: read as written, never guessed
+# ---------------------------------------------------------------------------
+
+_ISO_DATE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_SLASH_DATE = re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{4})$")
+
+
+def _date_or_none(year: int, month: int, day: int) -> _date | None:
+    try:
+        return _date(year, month, day)
+    except ValueError:
+        return None
+
+
+def _slash_readings(value: str) -> tuple[_date | None, _date | None] | None:
+    """(day-first reading, month-first reading) of A/B/YYYY, or None for another form."""
+    m = _SLASH_DATE.match(value)
+    if not m:
+        return None
+    a, b, year = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    return _date_or_none(year, b, a), _date_or_none(year, a, b)
+
+
+def parse_date(value) -> _date | None:
+    """A date of the schedule sheet as a date, or None. Day and month are never guessed.
+
+    ``YYYY-MM-DD`` is read as written. ``A/B/YYYY`` (four-digit year) is read only when it
+    has one reading: a part above 12 can only be the day (``13/10/2026`` and ``10/13/2026``
+    are both 13 October), and ``10/10/2026`` reads the same either way. ``05/10/2026``
+    could be 5 October or 10 May, so it is not read; nor is any other form.
+    """
+    v = str(value or "").strip()
+    m = _ISO_DATE.match(v)
+    if m:
+        return _date_or_none(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    readings = _slash_readings(v)
+    if readings is None:
+        return None
+    day_first, month_first = readings
+    if day_first and month_first:
+        return day_first if day_first == month_first else None
+    return day_first or month_first
+
+
 def _day_heading(date_str: str) -> str:
-    """Turn an ISO (or known) date into 'Weekday, Month D'; else return as-is."""
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%d/%m/%Y"):
+    """Turn a date into 'Weekday, Month D'; a date that cannot be read without guessing
+    (see parse_date) is returned as written."""
+    d = parse_date(date_str)
+    return f"{d.strftime('%A, %B')} {d.day}" if d else date_str
+
+
+_WEEKDAY = re.compile(r"^(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)[a-z]*\.?,?\s+", re.I)
+_ORDINAL = re.compile(r"(\d+)(st|nd|rd|th)\b", re.I)
+
+
+def parse_override(text, year: int | None) -> _date | None:
+    """A timeline date override (free text such as "October 1st") as a date, or None.
+
+    Reads what parse_date reads, and a month name with a day ("October 1st", "Oct 1",
+    "1 October 2026", "Thursday, October 1st"); a missing year is `year`.
+    """
+    t = str(text or "").strip()
+    d = parse_date(t)
+    if d or not t:
+        return d
+    t = _ORDINAL.sub(r"\1", _WEEKDAY.sub("", t)).replace(",", " ")
+    t = re.sub(r"\bsept\b", "sep", re.sub(r"\s+", " ", t).strip(), flags=re.I)
+    for fmt in ("%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
         try:
-            dt = datetime.strptime(date_str, fmt)
-            return f"{dt.strftime('%A, %B')} {dt.day}"
+            return datetime.strptime(t, fmt).date()
         except ValueError:
+            pass
+    if year:
+        for fmt in ("%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(f"{t} {year}", fmt).date()
+            except ValueError:
+                pass
+    return None
+
+
+# Headings the old manager gave the competition days when it imported them.
+DAY_LABELS = {
+    "track_setup": "Track Setup",
+    "team_training": "Team Training",
+    "qualification": "Qualification / Time Trials",
+    "race": "Race Day",
+}
+
+
+def event_days(settings: dict) -> tuple[list[dict], list[str]]:
+    """The enabled competition days of the timeline as schedule days, and notes on them.
+
+    Returns ([{"date": "YYYY-MM-DD" or "", "label"}], [note, ...]). A day's date override
+    is used when it reads as a date (parse_override); otherwise the computed date is used
+    and a note says so.
+    """
+    from .event import schema
+    from .event.dates import computed_dates
+    settings = settings if isinstance(settings, dict) else {}
+    dates = computed_dates(settings)
+    race = parse_date(dates.get("race", {}).get("date", ""))
+    ev = settings.get("event") if isinstance(settings.get("event"), dict) else {}
+    year = race.year if race else (int(ev["year"]) if str(ev.get("year", "")).isdigit() else None)
+    comp = settings.get("competition_days") if isinstance(settings.get("competition_days"), dict) else {}
+    days, notes = [], []
+    for key, label, _text in schema.COMPETITION_DAYS:
+        day = comp.get(key) if isinstance(comp.get(key), dict) else {}
+        if day.get("enabled", True) is False:
             continue
-    return date_str
+        computed = dates.get(key, {}).get("date", "")
+        override = str(day.get("date_override") or "").strip()
+        read = parse_override(override, year) if override else None
+        date = read.isoformat() if read else computed
+        if override and not read:
+            notes.append(f"{label}: the timeline shows the override \u201c{override}\u201d, which is not a "
+                         "date that can be read without guessing; "
+                         + (f"the computed date {computed} was used." if computed else "no date was set.")
+                         + " Change it below if needed.")
+        elif not date:
+            notes.append(f"{label}: no computed date (set a valid race day in Dates).")
+        days.append({"date": date, "label": DAY_LABELS.get(key, label)})
+    return days, notes
+
+
+def _long(d: _date) -> str:
+    return f"{d.day} {d.strftime('%B')}"
+
+
+def date_problems(rows: list["ScheduleRow"], settings: dict | None = None) -> list[dict]:
+    """Problems with the dates of schedule rows, as load_schedule_csv returns them.
+
+    The one check of schedule dates, for the Event Manager, `event-tools check` and the
+    site builder. Each problem is {"index": the first row it concerns, "level": "error" or
+    "warning", "kind", "date": the date as written, "message"}; a date is reported once,
+    at the first row that has it. Kinds:
+
+    - "missing" (error): the row has no date and no row above gives one; the page leaves
+      it out.
+    - "ambiguous" (error): A/B/YYYY with two readings (05/10/2026); the page shows it as
+      written; write it as YYYY-MM-DD.
+    - "unreadable" (error): any other text that is not a date (28 Sept, 2026-02-30).
+    - "not_event_day" (warning, only with `settings`, event.json's settings): a readable
+      date that is neither an enabled competition day of the timeline (event_days) nor one
+      of schedule.days.
+    """
+    problems: list[dict] = []
+    event_dates: set[_date] = set()
+    if settings is not None:
+        days, _notes = event_days(settings)
+        sch = settings.get("schedule") if isinstance(settings.get("schedule"), dict) else {}
+        listed = sch.get("days") if isinstance(sch.get("days"), list) else []
+        for d in days + [x for x in listed if isinstance(x, dict)]:
+            read = parse_date(d.get("date", ""))
+            if read:
+                event_dates.add(read)
+    seen: set[str] = set()
+    for i, row in enumerate(rows):
+        value = (row.date or "").strip()
+        if not value:
+            problems.append({"index": i, "level": "error", "kind": "missing", "date": "",
+                             "message": "no date, and no row above gives one: the row is not "
+                                        "shown on the page"})
+            continue
+        if value in seen:
+            continue
+        seen.add(value)
+        read = parse_date(value)
+        readings = _slash_readings(value)
+        if read is None and readings and all(readings):
+            day_first, month_first = readings
+            problems.append({"index": i, "level": "error", "kind": "ambiguous", "date": value,
+                             "message": f"\u201c{value}\u201d could be {_long(day_first)} or "
+                                        f"{_long(month_first)}, so it is shown as written; write it as "
+                                        f"{day_first.isoformat()} (or {month_first.isoformat()})"})
+        elif read is None:
+            problems.append({"index": i, "level": "error", "kind": "unreadable", "date": value,
+                             "message": f"\u201c{value}\u201d is not a date the page can read, so its "
+                                        "heading shows it as written; write dates as YYYY-MM-DD, "
+                                        "e.g. 2026-10-05"})
+        elif event_dates and read not in event_dates:
+            listed_days = ", ".join(d.isoformat() for d in sorted(event_dates))
+            problems.append({"index": i, "level": "warning", "kind": "not_event_day", "date": value,
+                             "message": f"{read.isoformat()} is not one of the event's days "
+                                        f"({listed_days})"})
+    return problems
 
 
 # ---------------------------------------------------------------------------

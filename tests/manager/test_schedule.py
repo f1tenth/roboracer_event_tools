@@ -6,7 +6,9 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import date
 
+import pytest
 from bs4 import BeautifulSoup
 
 from event_tools import schedule as sched
@@ -94,21 +96,42 @@ def test_days_imported_from_the_timeline(client, example_copy):
     ]
     assert r["notes"] == []
 
-    # a disabled day is left out; an override is pointed out, the computed date is used
+    # a disabled day is left out; an override that reads as a date is used (as the old
+    # manager did), one that does not is pointed out and the computed date is used
     assert client.save({"competition_days.team_training.enabled": False,
-                        "competition_days.race.date_override": "October 1st"}).status == 200
+                        "competition_days.race.date_override": "October 1st",
+                        "competition_days.track_setup.date_override": "TBD"}).status == 200
     r = client.get(f"{BASE}/days/timeline").json()
     assert [d["label"] for d in r["days"]] == ["Track Setup", "Qualification / Time Trials", "Race Day"]
-    assert r["days"][-1]["date"] == "2026-09-30"
-    assert len(r["notes"]) == 1 and "October 1st" in r["notes"][0]
+    assert r["days"][0]["date"] == "2026-09-27" and r["days"][-1]["date"] == "2026-10-01"
+    assert len(r["notes"]) == 1 and "TBD" in r["notes"][0] and "2026-09-27" in r["notes"][0]
 
     # stored in event.json through the settings API, nowhere else
     assert client.save({"schedule.days": r["days"]}).status == 200
     assert event_json(example_copy)["schedule"]["days"] == r["days"]
     html = client.post(f"{BASE}/preview", {}).json()["html"]
-    assert "Race Day - Wednesday, September 30" in html
+    assert "Race Day - Thursday, October 1" in html
 
 
+@pytest.mark.parametrize("override, date, noted", [
+    ("October 1st", "2026-10-01", False),
+    ("Oct 1", "2026-10-01", False),
+    ("1 October 2026", "2026-10-01", False),
+    ("Thursday, October 1st", "2026-10-01", False),
+    ("2026-10-02", "2026-10-02", False),
+    ("13/10/2026", "2026-10-13", False),
+    ("10/13/2026", "2026-10-13", False),
+    ("05/10/2026", "2026-09-30", True),     # day or month first? never guessed
+    ("February 30th", "2026-09-30", True),
+    ("TBD", "2026-09-30", True),
+])
+def test_import_uses_an_override_that_reads_as_a_date(client, override, date, noted):
+    assert client.save({"competition_days.race.date_override": override}).status == 200
+    r = client.get(f"{BASE}/days/timeline").json()
+    assert r["days"][-1] == {"date": date, "label": "Race Day"}
+    assert bool(r["notes"]) == noted, r["notes"]
+    if noted:
+        assert override in r["notes"][0]
 def test_days_without_a_race_day(client):
     assert client.save({"dates.race_day": ""}).status in (200, 422)
     r = client.get(f"{BASE}/days/timeline").json()
@@ -336,3 +359,101 @@ def test_schedule_section_in_chrome(client, chrome):
     assert "Sunday, September 27" in frame["srcdoc"] and "Practice Groups" in frame["srcdoc"]
     assert re.search(r"<style>[^<]*--border", frame["srcdoc"]), "the frame carries its styles inline"
     assert pane.select_one('[data-key="schedule.timezone_label"] input')["value"] == "ET"
+
+
+# ---------------------------------------------------------------------------
+# Dates in the sheet: never guessed
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("text, expected", [
+    ("2026-10-05", date(2026, 10, 5)),
+    (" 2026-10-05 ", date(2026, 10, 5)),
+    ("13/10/2026", date(2026, 10, 13)),      # day first: 13 cannot be a month
+    ("10/13/2026", date(2026, 10, 13)),      # month first
+    ("5/10/2026", None),                     # 5 October or 10 May: not guessed
+    ("05/10/2026", None),
+    ("10/10/2026", date(2026, 10, 10)),      # both readings agree
+    ("13/10/26", None),                      # two-digit year
+    ("2026-02-30", None),
+    ("31/02/2026", None),
+    ("28 Sept", None),
+    ("", None),
+])
+def test_parse_date_never_guesses(text, expected):
+    assert sched.parse_date(text) == expected
+
+
+def test_headings_show_an_ambiguous_date_as_written():
+    rows = [sched.ScheduleRow("05/10/2026", "09:00", "10:00", "Practice"),
+            sched.ScheduleRow("13/10/2026", "09:00", "10:00", "Practice"),
+            sched.ScheduleRow("2026-10-14", "09:00", "10:00", "Practice")]
+    md = sched.render_schedule_markdown(rows)
+    assert "### 05/10/2026" in md
+    assert "### Tuesday, October 13" in md and "### Wednesday, October 14" in md
+
+
+EVENT_SETTINGS = {
+    "dates": {"race_day": "2026-09-30", "offsets": {"qualification": -1, "team_training": -2, "track_setup": -3}},
+    "competition_days": {"race": {"enabled": True, "date_override": "October 1st"},
+                         "team_training": {"enabled": False}},
+    "schedule": {"days": [{"date": "2026-09-26", "label": "Arrival"}]},
+}
+
+
+def test_date_problems_of_a_list_of_rows():
+    rows = [sched.ScheduleRow("", "08:00", "09:00", "Before any date"),
+            sched.ScheduleRow("2026-09-27", "09:00", "10:00", "Track setup"),
+            sched.ScheduleRow("2026-09-27", "10:00", "11:00", "Inherited date"),
+            sched.ScheduleRow("05/10/2026", "09:00", "10:00", "Ambiguous"),
+            sched.ScheduleRow("05/10/2026", "10:00", "11:00", "Inherited ambiguous"),
+            sched.ScheduleRow("13/10/2026", "09:00", "10:00", "Read, but no event day"),
+            sched.ScheduleRow("2026-09-28", "09:00", "10:00", "Team training is off"),
+            sched.ScheduleRow("2026-09-26", "09:00", "10:00", "Arrival (a day of the page)"),
+            sched.ScheduleRow("2026-10-01", "09:00", "10:00", "Race day, overridden"),
+            sched.ScheduleRow("28 Sept", "09:00", "10:00", "Words"),
+            sched.ScheduleRow("2026-02-30", "09:00", "10:00", "No such day")]
+    problems = sched.date_problems(rows, EVENT_SETTINGS)
+    by_row = {}
+    for p in problems:
+        by_row.setdefault(p["index"], []).append(p)
+    assert set(by_row) == {0, 3, 5, 6, 9, 10}, problems
+    assert by_row[0][0]["level"] == "error" and "no date" in by_row[0][0]["message"]
+    amb = by_row[3][0]
+    assert amb["level"] == "error" and amb["date"] == "05/10/2026"
+    assert "2026-10-05" in amb["message"] and "2026-05-10" in amb["message"]
+    assert [p["kind"] for p in by_row[5]] == ["not_event_day"] and by_row[5][0]["level"] == "warning"
+    assert "2026-10-13" in by_row[5][0]["message"]
+    assert [p["kind"] for p in by_row[6]] == ["not_event_day"]
+    assert by_row[9][0]["kind"] == "unreadable" and by_row[10][0]["kind"] == "unreadable"
+    assert all(set(p) >= {"index", "level", "kind", "date", "message"} for p in problems)
+    # without the event's settings only the dates themselves are checked
+    assert {p["index"] for p in sched.date_problems(rows)} == {0, 3, 9, 10}
+
+
+def test_the_section_points_out_date_problems(client, example_copy):
+    (example_copy / "schedule.csv").write_text(
+        "Date,Start,End,Session,Group,Team,Notes\n"
+        "2026-09-28,09:00,10:00,Practice,,,\n"
+        "05/10/2026,09:00,10:00,Ambiguous,,,\n"
+        ",10:00,11:00,Same day,,,\n"
+        "13/10/2026,09:00,10:00,Not an event day,,,\n")
+    st = client.get(f"{BASE}/sheet").json()
+    problems = {(p["line"], p["level"]): p["message"] for p in st["problems"] if p["column"] == "Date"}
+    assert set(problems) == {(3, "error"), (5, "warning")}, st["problems"]
+    assert "2026-10-05" in problems[(3, "error")]
+    assert "not one of the event's days" in problems[(5, "warning")]
+    # the page shows the ambiguous date exactly as written
+    html = client.post(f"{BASE}/preview", {}).json()["html"]
+    assert "05/10/2026" in html and "October 5" not in html and "May 10" not in html
+
+
+def test_a_create_never_overwrites_a_sheet_that_appeared(client, example_copy, monkeypatch):
+    """The page saw no schedule.csv; one appears between the check and the write."""
+    from event_tools.manager.files import EventFiles
+    path = example_copy / "schedule.csv"
+    original = path.read_bytes()
+    real = EventFiles.mtime
+    monkeypatch.setattr(EventFiles, "mtime", lambda self, rel, **kw: None if rel == "schedule.csv" else real(self, rel, **kw))
+    r = client.post(f"{BASE}/sheet", {"text": "Date,Start,End,Session,Group,Team,Notes\n", "mtime": None})
+    assert r.status == 409
+    assert path.read_bytes() == original
