@@ -211,7 +211,7 @@
     assertEq(res2.cleared, ['E'], 'cleared when the cars are unknown');
   });
 
-  /* ---------- the draft's class preset ---------- */
+  /* ---------- the class-race preset of the bracket prototype (14 teams) ---------- */
   check('class_preset_14_teams', function () {
     var r = checkBracket(14, { cars: 4, uneven: 'topup', lfHeats: 4, gfHeats: 4, points: [4, 3, 2, 1] }, 'ESE 6150 Race 3 preset');
     assert(r.races.filter(function (x) { return x.side === 'GF'; })[0].heats === 4, 'grand final heats');

@@ -232,18 +232,6 @@ def test_ui_page_allows_frames_and_images_only_from_the_content_origin(client):
 # 2. A build after planting links publishes nothing private
 # ---------------------------------------------------------------------------
 
-def _builder_skips_links() -> bool:
-    """True when the site builder (WP2) refuses symlinks that leave the event or reach
-    private/ (its fix for the review)."""
-    import inspect
-
-    import event_tools.site.build as build
-    text = inspect.getsource(build)
-    return "symlink" in text or "is_symlink" in text or "realpath" in text
-
-
-@pytest.mark.xfail(not _builder_skips_links(), strict=False,
-                   reason="the site builder's fix for copied symlink targets (WP2) has not landed")
 def test_build_after_planting_links_publishes_nothing_private(client, example_copy, tmp_path):
     private = example_copy / "private"
     private.mkdir()

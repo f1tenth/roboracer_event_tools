@@ -798,8 +798,9 @@ a.logo-plate[href]:hover {
 	margin: 0.375em 0 0.5em;
 }
 
-/* A list item holding a nested list gets a paragraph around its text (PLAN.md,
-   "Site builder", difference 4); the paragraph adds no space of its own. */
+/* A list item holding a nested list gets a paragraph around its text (docs/design.md,
+   "Intended differences from the former site", 4); the paragraph adds no space of its
+   own. */
 .prose li > p {
 	margin: 0;
 }

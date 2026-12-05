@@ -14,9 +14,9 @@ is not a section, so `_helpers.py` can hold shared code. A module that fails to
 import, exits at import, or breaks the contract still appears in the navigation, in
 red, with its error, and the rest of the manager keeps working.
 
-The sections of the core package are Event (10), Dates (20), Timeline (30),
-Registration (40), Home (50), Results (60), Resources (70) and Site (120). Planned:
-Certification 80, Schedule 90, Bracket 100, Banner 110.
+The sections, with their `ORDER`, are Event (10), Dates (20), Timeline (30),
+Registration (40), Home (50), Results (60), Resources (70), Certification (80),
+Schedule (90), Bracket (100) and Site (120).
 
 **Two origins.** The manager page and its JSON API live on one port (the manager
 origin); they never serve a byte the event controls. The event's `images/`, `maps/` and

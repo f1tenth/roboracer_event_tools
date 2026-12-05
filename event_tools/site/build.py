@@ -43,7 +43,8 @@ from markupsafe import Markup
 
 from .. import brand
 from ..bracket import render as bracket_render
-from ..event.load import BANNER_FILES, Event, load_event, symbolic_links, toolkit_root
+from ..event.load import (BANNER_FILES, Event, load_event, refuse_inside_toolkit,
+                          symbolic_links, toolkit_root)
 from . import context as ctx_mod
 from . import markdown
 
@@ -321,11 +322,8 @@ def _check_out_dir(event: Event, out: Path) -> None:
     for name in SOURCE_EVENT_DIRS:
         if _inside(out, event.dir / name):
             raise ValueError(f"the output folder {out} is inside the event's {name}/ folder")
-    toolkit = Path(os.path.realpath(toolkit_root()))
-    if _inside(out, toolkit) or _inside(toolkit, out):
-        raise ValueError(f"the output folder {out} is inside the toolkit ({toolkit}), which is never "
-                         "written to; build the bundled events into a temporary folder, e.g. "
-                         "--out $(mktemp -d)")
+    # A folder inside the toolkit, or one holding it (a build replaces a folder's content).
+    refuse_inside_toolkit(out, "the output folder", holding=True, toolkit=toolkit_root())
     why = _refusal(out)
     if why:
         raise ValueError(why)

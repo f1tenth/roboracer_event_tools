@@ -83,7 +83,7 @@ def test_example_static_files(built_example):
     assert hero["src"] == "images/banner.jpg" and hero["alt"] == ""
 
 
-# Files and words of the HTML5 UP theme that the restyle removed (PLAN.md, addendum A2).
+# Files and words of the HTML5 UP theme that the restyle removed (docs/design.md, "The brand layer").
 REMOVED_THEME = ("assets/css/main.css", "assets/css/noscript.css", "assets/css/fontawesome-all.min.css",
                  "assets/images/overlay.png", "assets/webfonts", "assets/js/jquery.min.js",
                  "assets/js/jquery.scrollex.min.js", "assets/js/jquery.scrolly.min.js",
@@ -112,8 +112,9 @@ def test_nothing_of_the_removed_theme_remains(built_example, built_starter):
 OUTSIDE = re.compile(r"(?:\b[a-z][a-z0-9+.-]*:)?//([A-Za-z0-9.-]+\.[A-Za-z]{2,})", re.I)
 # XML namespaces name a vocabulary; nothing is fetched from them.
 NAMESPACE_HOSTS = {"www.w3.org"}
-# The bracket package's own full-screen page: it adopts the brand layer (and stops
-# fetching its fonts from Google) in WP-B phase 2.
+# The bracket package's own full-screen page. Its inline viewer script spells Google's
+# sheet addresses (it turns a share link into the CSV address), so the page is checked by
+# its own test, test_bracket_page_fetches_nothing_from_another_host.
 BRACKET_PAGE = "bracket.html"
 
 

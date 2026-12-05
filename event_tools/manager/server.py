@@ -62,7 +62,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import brand
-from ..event.load import BRACKET_FILE, EVENT_FILE, EventError
+from ..event.load import BRACKET_FILE, EVENT_FILE, EventError, refuse_inside_toolkit
 from . import files
 from .api import Api, Request, Response, error_response
 from .content import ContentServer
@@ -81,6 +81,8 @@ BODY_ROUTES = ("/api/upload", "/api/sections/")   # routes that take max_upload_
 
 
 def _require_event_folder(d: Path) -> None:
+    # The manager saves into the event folder: never into the toolkit (InsideToolkit).
+    refuse_inside_toolkit(d, "the event folder")
     if not d.is_dir():
         raise EventError(f"{d} is not a folder")
     if not (d / EVENT_FILE).is_file() and not (d / BRACKET_FILE).is_file():
@@ -428,7 +430,8 @@ def create_server(event_dir, port: int = 0, *, sections: list[Section] | None = 
     opening a browser.
 
     Returns (server, token). `sections` replaces the discovered sections (for tests).
-    Raises EventError when event_dir is not an event folder.
+    Raises EventError when event_dir is not an event folder, and event.load.InsideToolkit
+    when it lies inside the toolkit.
     """
     server = ManagerServer(event_dir, port, sections=sections, content_port=content_port)
     return server, server.token

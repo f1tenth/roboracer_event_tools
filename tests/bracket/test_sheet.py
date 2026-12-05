@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import openpyxl
 import pytest
@@ -193,6 +194,22 @@ def test_cli_freeze(h, example_copy, csv_server, capsys):
     csv_server.csv("/sheet.csv", _all_heats_csv(h, code))
     assert cli.main(["bracket", "freeze", str(example_copy)]) == 0
     assert "Saved the results of 10 race(s)" in capsys.readouterr().out
+
+
+def test_cli_freeze_prints_the_whole_summary(h, example_copy, csv_server, capsys):
+    """Like the Event Manager: the counts, every skipped row with its reason, the note."""
+    url = csv_server.url("/sheet.csv")
+    _, code = _sheet_source(h, example_copy, url)
+    bad = ("Q,,1,CarBonara,Fireball,Team 3,Mountaineers 1\n"
+           "J,,1,CarBonara,Fireball,,\n")
+    csv_server.csv("/sheet.csv", _all_heats_csv(h, code, bad))
+    assert cli.main(["bracket", "freeze", str(example_copy)]) == 0
+    out = capsys.readouterr().out
+    assert "Saved the results of 10 race(s), 16 heat(s), into bracket.json." in out
+    assert "2 rows of the sheet were skipped:" in out
+    assert re.search(r"^  row \d+, race Q, heat 1: There is no race Q in this bracket\.$", out, re.M)
+    assert re.search(r"^  row \d+, race J, heat 1: Not complete: 3rd, 4th are empty\.$", out, re.M)
+    assert sheet.FREEZE_NOTE in out
 
 
 # ---------------------------------------------------------------------------

@@ -11,14 +11,17 @@
  * A bracket is a list of races. Each race has slots, and a slot is either a seed
  * ({seed: 3}) or a finishing place of an earlier race ({from: "A", place: 2}).
  *
- * Ties on points in a multi-heat race are broken head-to-head: among the teams level on
- * points, the one that finished ahead of the others of that group in more completed heats
- * ranks higher; then most heat wins, most second places, better seed, slot.
+ * The engine's logic is that of the single-page bracket prototype it was taken from, with
+ * two deliberate changes:
  *
- * Breaks are placed after the heat they name, also inside a multi-heat race, and the heats
- * after a break start when it ends; each race item of schedule() lists its heats' start times
- * in `starts`, and each break item names the heat it follows in `after`. (The draft moved such
- * a break to the end of the series.) These two are the only changes to the draft's logic.
+ * 1. Ties on points in a multi-heat race are broken head-to-head: among the teams level on
+ *    points, the one that finished ahead of the others of that group in more completed heats
+ *    ranks higher; then most heat wins, most second places, better seed, slot. (The original
+ *    logic ranked by most heat wins first.)
+ * 2. Breaks are placed after the heat they name, also inside a multi-heat race, and the heats
+ *    after a break start when it ends; each race item of schedule() lists its heats' start
+ *    times in `starts`, and each break item names the heat it follows in `after`. (The
+ *    original logic moved such a break to the end of the series.)
  *
  * The text form is read with one ASCII grammar (letters, digits, spaces, tabs, "#", ",", ":"),
  * after dropping a byte-order mark and turning \r\n and \r into \n; any other character outside

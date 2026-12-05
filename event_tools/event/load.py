@@ -29,7 +29,7 @@ __all__ = [
     "save_private", "save_page", "placeholders", "expand", "new_event",
     "parse_front_matter", "format_front_matter", "toolkit_root", "starter_dir",
     "examples_dir", "list_examples", "markdown_placeholders", "expand_markdown_tokens",
-    "symbolic_links", "page_files",
+    "symbolic_links", "page_files", "InsideToolkit", "refuse_inside_toolkit",
 ]
 
 EVENT_FILE = "event.json"
@@ -98,6 +98,11 @@ class EventError(Exception):
     """An event folder or one of its files cannot be read."""
 
 
+class InsideToolkit(ValueError):
+    """A command was asked to write inside the toolkit repository, which using the toolkit
+    never changes (`refuse_inside_toolkit`)."""
+
+
 class UnknownPlaceholder(ValueError):
     """Text uses a {{ name }} that is not one of the placeholders."""
 
@@ -129,6 +134,34 @@ def list_examples() -> list[str]:
     if not d.is_dir():
         return []
     return sorted(p.name for p in d.iterdir() if (p / EVENT_FILE).is_file())
+
+
+# What every refusal to write into the toolkit suggests instead.
+NEW_FROM_EXAMPLE = "event-tools new my-event --from iros2026"
+
+
+def refuse_inside_toolkit(path, what: str = "the folder", *, holding: bool = False,
+                          toolkit=None) -> None:
+    """Raise InsideToolkit when path, which a command is about to write, lies inside the
+    toolkit repository; with holding, also when path holds the toolkit (a folder whose
+    content a command replaces as a whole).
+
+    Every command that writes calls this before writing anything, so all of them refuse
+    with the same message and point to the same way out. Symbolic links are resolved.
+    what names the path in the message ("the event folder"). toolkit: the toolkit's root,
+    `toolkit_root()` when None.
+    """
+    root = Path(os.path.realpath(toolkit if toolkit is not None else toolkit_root()))
+    real = Path(os.path.realpath(path))
+    if real == root or root in real.parents:
+        where = "is inside"
+    elif holding and real in root.parents:
+        where = "holds"
+    else:
+        return
+    raise InsideToolkit(f"{what} {real} {where} the toolkit ({root}), and using the toolkit never "
+                        "writes into it. Work in an event folder of your own; to start from the "
+                        f"bundled example: {NEW_FROM_EXAMPLE}")
 
 
 def _inside(base: Path, relative: str | Path) -> Path:
@@ -1100,15 +1133,23 @@ def save_page(event_dir, name: str, meta: dict, body: str, expected_mtime=None) 
 # New event
 # ---------------------------------------------------------------------------
 
-# Files of the starter that every event folder gets, also one made from an example.
-SCAFFOLD = (".gitignore", "event-tools", "event-tools.cmd")
+# Files of the starter that every event folder gets, also one made from an example or
+# converted from the old site layout: the git settings, the two wrappers, and the README
+# of the event's repository.
+SCAFFOLD = (".gitignore", "event-tools", "event-tools.cmd", "README.md")
+# What a new event repository may already hold: `git init` and `git submodule add`
+# leave these behind, and `event-tools new .` then fills the folder around them.
+REPOSITORY_ENTRIES = (".git", ".gitmodules", "roboracer_event_tools")
 
 
 def new_event(target_dir, from_example: str | None = None) -> Path:
     """Copy starter/ (or examples/<from_example>/) into a new event folder.
 
-    The target must not exist or be empty. An example's domain is cleared, so the new
-    event never publishes under another event's address.
+    The target must not exist, be empty, or hold nothing but what a new event repository
+    holds (`REPOSITORY_ENTRIES`: .git, .gitmodules and the roboracer_event_tools
+    submodule), which is left as it is. A target inside the toolkit is refused. An
+    example's domain is cleared, so the new event never publishes under another event's
+    address.
     """
     if from_example is None:
         source = starter_dir()
@@ -1120,8 +1161,16 @@ def new_event(target_dir, from_example: str | None = None) -> Path:
     if not (source / EVENT_FILE).is_file():
         raise EventError(f"{source} is missing; the toolkit is incomplete")
     target = Path(target_dir)
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        raise FileExistsError(f"{target} already exists and is not empty")
+    refuse_inside_toolkit(target, "the target folder")
+    if target.exists():
+        if not target.is_dir():
+            raise FileExistsError(f"{target} already exists and is a file")
+        others = sorted(p.name for p in target.iterdir() if p.name not in REPOSITORY_ENTRIES)
+        if others:
+            shown = ", ".join(others[:5]) + (", ..." if len(others) > 5 else "")
+            raise FileExistsError(f"{target} already exists and is not empty ({shown}); a new event "
+                                  "goes into an empty folder, or one that holds only .git, "
+                                  ".gitmodules and the roboracer_event_tools submodule")
     shutil.copytree(source, target, dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("docs", "private", "__pycache__", ".DS_Store"))
     for name in SCAFFOLD:

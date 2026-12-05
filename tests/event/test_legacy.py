@@ -1,4 +1,4 @@
-"""Converter: today's event folder -> an event folder."""
+"""Converter: the old site's event/ folder -> an event folder."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def test_converting_iros_reproduces_the_example(old_iros, example_dir, tmp_path)
         assert (out / "pages" / name).read_text() == (example_dir / "pages" / name).read_text(), name
     # images, maps and tracks are carried over file for file, except the banner: the old
     # site's has the logos composed into it, the example ships the plain photo
-    # (PLAN.md, addendum A2), and the converter says so.
+    # (docs/design.md, "The brand layer"), and the converter says so.
     for folder in ("images", "maps", "tracks"):
         ours = sorted(p.relative_to(out).as_posix() for p in (out / folder).rglob("*") if p.is_file())
         theirs = sorted(p.relative_to(example_dir).as_posix()
@@ -108,6 +108,16 @@ def test_refuses_to_overwrite_an_event(old_iros, tmp_path):
 # ---------------------------------------------------------------------------
 # Self-contained (no old tree needed)
 # ---------------------------------------------------------------------------
+
+def test_a_converted_event_gets_the_scaffold_and_the_readme(tmp_path):
+    old = tmp_path / "old"
+    old.mkdir()
+    (old / "event_config.json").write_text("{}")
+    out = tmp_path / "out"
+    legacy.convert(old, out)
+    for name in (".gitignore", "event-tools", "event-tools.cmd", "README.md"):
+        assert (out / name).read_bytes() == (load.starter_dir() / name).read_bytes(), name
+
 
 def test_unmapped_keys_on_a_small_config():
     config = {"event": {"conference_name": "X", "made_up": 1},

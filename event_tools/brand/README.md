@@ -1,7 +1,8 @@
 # The Roboracer brand layer
 
-Roboracer's colours, fonts and logo, defined once for the whole toolkit (PLAN.md,
-addendum A2). The event site, the bracket and the Event Manager all take them from here.
+Roboracer's colours, fonts and logo, defined once for the whole toolkit (docs/design.md,
+"The brand layer"). The event site, the bracket and the Event Manager all take them from
+here.
 
 **The rule: Nothing else in the toolkit defines a colour or a font.** A stylesheet,
 template or script elsewhere refers to the custom properties of `tokens.css`
@@ -44,8 +45,8 @@ Fetched on 4 December 2026.
 stylesheet (`https://roboracer.ai/assets/index-6d0yGM58.css`: `--color-rr-*`,
 `--color-ink-*`, `--color-paper-*`, `--color-text-*`, `--font-*`, `--text-display-*`,
 `--text-lead`, `--text-body`, `--text-small`, `--text-eyebrow`, `--spacing-*`,
-`--container-*`, `--radius-*`, `--shadow-*`, `--duration-*`, `--ease-*`), which PLAN.md
-addendum A2 copies. They agree everywhere the addendum gives a value. Names here are
+`--container-*`, `--radius-*`, `--shadow-*`, `--duration-*`, `--ease-*`), which the tokens
+table of docs/design.md copies. They agree everywhere that table gives a value. Names here are
 plain: `--color-rr-violet` is `--rr-violet`, `--color-ink-950` is `--rr-ink-950`,
 `--color-text-body` is `--rr-text-body`; the type scale is `--rr-size-*`, so
 `--text-display-l` is `--rr-size-display-l` with its line height and tracking as
@@ -71,7 +72,7 @@ plain: `--color-rr-violet` is `--rr-violet`, `--color-ink-950` is `--rr-ink-950`
   `--rr-violet-tint`, `--rr-violet-tint-on-ink`, `--rr-cyan-tint` (selected and
   highlighted grounds), the status colours `--rr-danger`, `--rr-warning`,
   `--rr-success` with their `-tint`, `-on-ink` and `-tint-on-ink` forms (the values the
-  Event Manager and the bracket draft already used), `--rr-line-control` (form control
+  Event Manager and the bracket prototype already used), `--rr-line-control` (form control
   outlines, 3:1 on paper), `--rr-backdrop` and `--rr-shadow-overlay` (dialogs), and
   `--rr-font-emoji` (the medals of the standings). Every text and ground pair is tested
   for WCAG AA in tests/brand and tests/manager.

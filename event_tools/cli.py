@@ -1,8 +1,8 @@
 """The `event-tools` command.
 
-Every command takes the event folder as an optional argument and defaults to the
-current directory. Each one calls a single entry function of its package; a package
-that is not written yet answers with a one-line message and exit status 2.
+Every command that acts on an event takes its folder as an optional argument and
+defaults to the current directory. Each one calls a single entry function of its
+package; an error is one line on standard error and exit status 1.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ to the current directory. `event-tools <command> -h` shows the options of a comm
 
 EXIT_OK = 0
 EXIT_FAILED = 1
-EXIT_NOT_AVAILABLE = 2
 
 
 def _event_dir(args) -> Path:
@@ -99,9 +98,16 @@ def cmd_bracket_sheet(args) -> int:
 
 def cmd_bracket_freeze(args) -> int:
     from .bracket.sheet import freeze
-    bracket = freeze(_event_dir(args))
-    races = len(bracket.get("results", {})) if isinstance(bracket, dict) else 0
-    print(f"Saved the results of {races} race(s) into bracket.json.")
+    summary = freeze(_event_dir(args))
+    print(f"Saved the results of {summary['races']} race(s), {summary['heats']} heat(s), "
+          "into bracket.json.")
+    skipped = summary["skipped"]
+    if skipped:
+        print(f"{len(skipped)} row{'s' if len(skipped) != 1 else ''} of the sheet "
+              f"{'were' if len(skipped) != 1 else 'was'} skipped:")
+        for s in skipped:
+            print(f"  row {s['row']}, race {s['race'] or '?'}, heat {s['heat'] or '?'}: {s['reason']}")
+    print(summary["note"])
     return EXIT_OK
 
 
@@ -138,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--from", dest="from_example", metavar="NAME",
                    help="copy this example instead of the starter, e.g. iros2026")
 
-    p = add("convert", cmd_convert, "turn an event in today's format into an event folder",
+    p = add("convert", cmd_convert, "turn an event of the old site layout into an event folder",
             folder=False)
     p.add_argument("source", help="the old event_config.json (or the folder holding it)")
     p.add_argument("target", help="event folder to write")
@@ -183,9 +189,6 @@ def main(argv: list[str] | None = None) -> int:
     from .event.load import ChangedOnDisk, EventError
     try:
         return args.func(args)
-    except NotImplementedError as e:
-        print(f"event-tools {name}: not available yet: {e}", file=sys.stderr)
-        return EXIT_NOT_AVAILABLE
     except (EventError, ChangedOnDisk, OSError, ValueError) as e:
         if os.environ.get("EVENT_TOOLS_DEBUG"):
             raise

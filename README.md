@@ -9,7 +9,7 @@ toolkit is a git submodule of it, pinned to one commit.
 | **Site builder** | Turns the event folder into the event's website, a static site in `docs/`: home, timeline, schedule, race resources, registration, results, photos, rules, and the event's own pages such as the FAQ. Every address is relative, so the site opens from disk and works at any web address. |
 | **Event Manager** | A web page served on your own computer for everything the event sets: conference and venue, dates, timeline, registration, home page, results page, certification of the teams from the Google Form exports, the practice schedule, the bracket set-up, and building and previewing the site. |
 | **Bracket** | The multi-car double-elimination bracket and the standings, on the Results page and full screen in `bracket.html` for screens at the venue. During the races, officials type each heat's finishing order into a Google Sheet; the pages read it about once a minute, with no rebuild and no republishing. Afterwards the results are frozen into the event's files. With no website, `event-tools bracket export` writes the bracket as one HTML file. |
-| **Track tools** | `tube_layout` lays the 25 ft tubes along the walls of a track design and counts them; the track designer draws the track over the venue's floor plan. |
+| **Track tools** | The track designer draws the track over the venue's floor plan and saves it; `tube_layout` lays the 25 ft tubes along the walls of that design and counts them. |
 
 ## Three rules
 
@@ -17,8 +17,10 @@ toolkit is a git submodule of it, pinned to one commit.
    folder, and the tools exchange event data in no other way. You can always read,
    edit and commit those files yourself.
 2. **Using the toolkit never changes it.** Building, managing or scoring an event leaves
-   the toolkit's `git status` clean. The bundled example is copied or built into a
-   temporary folder, never used in place.
+   the toolkit's `git status` clean. Every command that writes refuses a folder or file
+   inside the toolkit and points to `event-tools new my-event --from iros2026`; commands
+   that only read (`check`, `serve`, `build --out` into another folder) also work on the
+   bundled example in place.
 3. **Each tool works on its own.** The site builder needs only `event.json`. The bracket
    needs only `teams.json` and `bracket.json`.
 
@@ -35,68 +37,50 @@ Tested on Linux. The Windows wrapper (`event-tools.cmd`) is written but has not 
 
 The toolkit has no public address yet; `<toolkit-repo-url>` stands for it below.
 
-**1. Get the toolkit.**
+**1. Make the event repository, with the toolkit as a submodule.**
 
 ```sh
-git clone --recurse-submodules <toolkit-repo-url> roboracer_event_tools
-```
-
-This copy only serves to create the event folder in the next step. `event-tools new`
-needs an empty folder, so the event folder is made first and becomes a repository
-after.
-
-**2. Create the event folder.**
-
-```sh
-uv run --project roboracer_event_tools event-tools new my-event
-```
-
-`my-event` is any name you like (the IV 2027 event is `iv2027_race`); the folder must
-not exist yet, or be empty. It receives the starter: `event.json` with placeholder
-values, an empty `teams.json` and `schedule.csv`, `pages/` with a competition-rules
-page and an FAQ, a hero photo in `images/`, the two wrappers, a `.gitignore` that
-keeps `private/` out of git, and a `README.md` for the event's repository.
-
-**3. Make it a repository, with the toolkit as a submodule.**
-
-```sh
-cd my-event
-git init
+mkdir my-event && cd my-event && git init
 git submodule add <toolkit-repo-url> roboracer_event_tools
 git submodule update --init --recursive
 ```
 
-The submodule pins the toolkit to one commit, so the event's site does not change
-until you update it. The last command fetches the toolkit's own submodules: the general
-rules shown on the Rules page and the track designer. The clone from step 1 is no
-longer needed; delete it, or keep it for the next event.
+`my-event` is any name you like (the IV 2027 event is `iv2027_race`). The submodule pins
+the toolkit to one commit, so the event's site does not change until you update it. The
+last command fetches the toolkit's own submodules: the general rules shown on the Rules
+page and the track designer.
 
-**4. Run the toolkit through the wrappers.**
+**2. Fill it with the starter.**
 
 ```sh
-./event-tools check
+uv run --project roboracer_event_tools event-tools new .
 ```
 
-On Windows: `event-tools.cmd check`. Each wrapper runs
-`uv run --project roboracer_event_tools event-tools` inside the event folder, so every
-command acts on this event, and relative paths you give it are relative to the event
-folder. The first run sets up Python and the dependencies in
-`roboracer_event_tools/.venv`, which the toolkit's git ignores. `check` validates every
-file of the event and should answer `no problems found`.
+`event-tools new` takes an empty folder, or one that holds only what step 1 made
+(`.git`, `.gitmodules` and the `roboracer_event_tools` submodule), and leaves that as it
+is. It adds the starter: `event.json` with placeholder values, an empty `teams.json` and
+`schedule.csv`, `pages/` with a competition-rules page and an FAQ, a hero photo in
+`images/`, the two wrappers, a `.gitignore` that keeps `private/` out of git, and a
+`README.md` for the event's repository. The first run sets up Python and the
+dependencies in `roboracer_event_tools/.venv`, which the toolkit's git ignores.
 
-**5. Fill in the event.**
+**3. Fill in the event.**
 
 ```sh
 ./event-tools manage
 ```
 
-This opens the Event Manager in your browser. Work through the sections from the top:
-Event, Dates, Timeline, Registration, Home, and so on; each section has its own Save
-button. Ctrl+C in the terminal stops the manager. Everything it edits is a plain file
-of the event folder, described in [docs/event-format.md](docs/event-format.md), so
-editing the files by hand works too.
+`event-tools` is one of the two wrappers step 2 added (on Windows: `event-tools.cmd`).
+Each runs `uv run --project roboracer_event_tools event-tools` inside the event folder,
+so every command acts on this event, and relative paths you give it are relative to the
+event folder. `manage` opens the Event Manager in your browser. Work through the
+sections from the top: Event, Dates, Timeline, Registration, Home, and so on; each
+section has its own Save button. Ctrl+C in the terminal stops the manager. Everything
+it edits is a plain file of the event folder, described in
+[docs/event-format.md](docs/event-format.md), so editing the files by hand works too.
+`./event-tools check` validates every file of the event and lists any problem.
 
-**6. Build the site.**
+**4. Build the site.**
 
 ```sh
 ./event-tools build
@@ -106,7 +90,7 @@ The site is written into `docs/`. Open `docs/index.html` in a browser to look at
 or run `./event-tools serve` for a preview at <http://127.0.0.1:8000> that rebuilds
 when a file changes. Building publishes nothing.
 
-**7. Publish it with GitHub Pages.**
+**5. Publish it with GitHub Pages.**
 
 Create an empty repository on GitHub (no README, licence or `.gitignore`) and push the
 event to it:
@@ -151,6 +135,32 @@ From then on, every change is: edit, `./event-tools build`, commit, push.
 [docs/race-day.md](docs/race-day.md) has every step and what to do when something goes
 wrong; [docs/officials.md](docs/officials.md) is a one-page sheet to print for the
 officials.
+
+## Planning the track
+
+1. **Run the track designer**, a program of its own in the toolkit's submodule
+   `event_tools/tracks/track_designer/`, with its own `pyproject.toml`: it needs Python
+   3.13 or newer and its own dependencies, OpenCV and PyMuPDF among them, which `uv`
+   installs. From the event folder:
+
+   ```sh
+   uv run --project roboracer_event_tools/event_tools/tracks/track_designer \
+       python roboracer_event_tools/event_tools/tracks/track_designer/racetrack_designer.py
+   ```
+
+2. **Draw the track over the floor plan and save.** The designer writes
+   `<dd_mm_YYYY_HH_MM_SS>.png`, `.yaml` (the occupancy grid) and `.json` (the design)
+   into the folder it was started from. It also autosaves, and **Open Project…** reopens
+   a saved design.
+3. **Move the three files into `tracks/generated/`** of the event.
+4. **Run `tube_layout`**, which lays the 25 ft tubes along the newest design there:
+
+   ```sh
+   uv run --project roboracer_event_tools --group tracks python -m event_tools.tracks.tube_layout
+   ```
+
+[event_tools/tracks/README.md](event_tools/tracks/README.md) has the details and the
+design file's format.
 
 ## Updating the toolkit later
 
@@ -198,14 +208,14 @@ settings, `gallery.yml` becomes `gallery.json`, pages, `images/`, `maps/` and `t
 are copied, the form exports, emails and certification state go to `private/`, and
 `teams.json` gets the certified teams, names only. Read the notes it prints. In
 particular, the old banner had the logos composed into it: replace `images/banner.png`
-with the plain photo, as `images/banner.jpg`. Then build and publish as in steps 6
-and 7.
+with the plain photo, as `images/banner.jpg`. Then build and publish as in steps 4
+and 5 of the quick start.
 
 ## Commands
 
 | Command | Does |
 |---|---|
-| `event-tools new <folder> [--from <example>]` | copies the starter, or an example, into a new empty folder |
+| `event-tools new <folder> [--from <example>]` | copies the starter, or an example, into a new folder: an empty one, or a new event repository holding only the toolkit submodule |
 | `event-tools convert <old event folder or event_config.json> <folder>` | turns an event in the old site layout into an event folder |
 | `event-tools manage [--port N] [--no-browser]` | starts the Event Manager on 127.0.0.1 and opens the browser |
 | `event-tools build [--out <folder>]` | builds the site into `docs/` |
@@ -235,9 +245,9 @@ uv run event-tools build examples/iros2026 --out "$(mktemp -d)"
 
 The first line copies it (without its domain, so a copy never publishes under the
 real address); the second opens the copy in the Event Manager; the third builds the
-example itself into a temporary folder. The builder refuses to write into the toolkit,
-but the Event Manager and the `bracket` commands do not check: never point them at
-`examples/iros2026` itself.
+example itself into a temporary folder. Every command that would write into
+`examples/iros2026` itself refuses and points to the first line; commands that only
+read, like the third, work on it in place.
 
 `starter/` is the blank event that `event-tools new` copies.
 
@@ -274,7 +284,7 @@ from `event_tools/event/schema.py`: after changing a setting, run
 | Fonts Space Grotesk, Manrope and JetBrains Mono | `event_tools/brand/fonts/`, copied into every built site | SIL Open Font License 1.1; each licence text ships next to its font |
 | RoboRacer logo, wordmark and favicon | `event_tools/brand/logo/` | RoboRacer's own marks, from roboracer.ai |
 | General rules of RoboRacer | `event_tools/site/rules/`, a submodule of [f1tenth/roboracer_rules](https://github.com/f1tenth/roboracer_rules) | no licence file at the pinned commit |
-| Track designer | `event_tools/tracks/track_designer/`, a submodule | MIT (its `LICENSE`) |
+| Track designer | `event_tools/tracks/track_designer/`, a submodule of [cedrichld/track_designer](https://github.com/cedrichld/track_designer) | MIT (its `LICENSE`) |
 | X, Slack and GitHub marks in the site's footer | `event_tools/site/templates/_icons.html` | Simple Icons, CC0 1.0 |
 | RoboRacer pictures and videos of the Getting Started and simulator pages | `event_tools/site/static/assets/roboracer/` | from the earlier RoboRacer event sites |
 | Photos, portraits and logos of the example | `examples/iros2026/images/` | from the published IROS 2026 race site |

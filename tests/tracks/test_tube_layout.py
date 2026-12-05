@@ -68,16 +68,20 @@ def test_writes_its_picture_into_a_copy_of_the_example(example_copy, tmp_path):
     assert _snapshot(EXAMPLE) == before_example
 
 
+POINTER = "event-tools new my-event --from iros2026"
+
+
 def test_refuses_the_example_in_place(capsys):
+    """With the message every command that writes gives (event.load.refuse_inside_toolkit)."""
     before = _snapshot(EXAMPLE)
     assert tube_layout.main([str(EXAMPLE)]) == 1
     err = capsys.readouterr().err
-    assert "inside the toolkit" in err and "cp -r" in err
+    assert "inside the toolkit" in err and POINTER in err
     assert _snapshot(EXAMPLE) == before
-    # The toolkit's own folder, where `uv run` is often started, is refused too, with a
-    # hint to name the event folder.
-    with pytest.raises(tube_layout.TrackError, match="part of the toolkit.*name the event folder"):
+    # The toolkit's own folder, where `uv run` is often started, is refused too.
+    with pytest.raises(tube_layout.TrackError, match="inside the toolkit") as info:
         tube_layout.event_folder(REPO)
+    assert POINTER in str(info.value)
 
 
 def test_a_tracks_folder_linked_into_the_toolkit_is_refused(tmp_path):
@@ -85,8 +89,9 @@ def test_a_tracks_folder_linked_into_the_toolkit_is_refused(tmp_path):
     event.mkdir()
     shutil.copy2(STARTER / "event.json", event / "event.json")
     os.symlink(EXAMPLE / "tracks", event / "tracks")
-    with pytest.raises(tube_layout.TrackError, match="leads into the toolkit"):
+    with pytest.raises(tube_layout.TrackError, match="inside the toolkit") as info:
         tube_layout.picture_path(event, event / "tracks" / "generated" / f"{DESIGN}.json")
+    assert POINTER in str(info.value)
 
 
 def test_the_newest_design_is_used(example_copy):

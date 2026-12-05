@@ -40,7 +40,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ..event.load import EventError, load_event, save_bracket
+from ..event.load import EventError, load_event, refuse_inside_toolkit, save_bracket
 from .structure import (Race, bracket_races, race_numbers, running_order, stage,
                         structure_code)
 
@@ -178,7 +178,8 @@ def write_sheet(event_dir, out_file=None) -> Path:
     into the stored ones while the structure code is unchanged, and `results_source.
     sheet_code`, the code they belong to; saved with save_bracket). Refuses (StructureError,
     a ValueError) when bracket.json stores no structure, and (ValueError) when two teams
-    share a name or a name would stand for two teams; nothing is written then.
+    share a name or a name would stand for two teams, and (event.load.InsideToolkit) when
+    the event folder or out_file lies inside the toolkit; nothing is written then.
     """
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -186,6 +187,9 @@ def write_sheet(event_dir, out_file=None) -> Path:
     from openpyxl.worksheet.datavalidation import DataValidation
 
     event = _load(event_dir)
+    refuse_inside_toolkit(event.dir, "the event folder")
+    if out_file is not None:
+        refuse_inside_toolkit(out_file, "the output file")
     header, rows = sheet_rows(event)
     team_list = bracket_teams(event)
     code = sheet_code(event.bracket)
@@ -535,9 +539,11 @@ def freeze(event_dir) -> dict:
     The heats the sheet holds replace bracket.json's results. Returns a summary:
     {"races": n, "heats": n, "skipped": [{row, race, heat, reason}], "results": the stored
     results, "code": the structure code, "note": what freeze cannot check, and where the
-    bracket page shows it}.
+    bracket page shows it}. Refuses (event.load.InsideToolkit) an event folder inside the
+    toolkit.
     """
     event = _load(event_dir)
+    refuse_inside_toolkit(event.dir, "the event folder")
     bracket = dict(event.bracket)
     races = bracket_races(bracket)
     source = bracket.get("results_source") if isinstance(bracket.get("results_source"), dict) else {}

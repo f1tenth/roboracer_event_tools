@@ -18,7 +18,7 @@
  *   options.fullscreenHref   embed layout: link to the full-screen page, e.g. "bracket.html".
  *   options.headingLevel     embed layout: level of the "Bracket" sub-heading (default 3).
  *   options.editable   false (default). true: clicking a race opens the result-entry dialog
- *                      (the place buttons of the draft), and every change calls onChange.
+ *                      (a button per car and place), and every change calls onChange.
  *   options.onChange   function (results), called after each change in edit mode. results is
  *                      in bracket.json form: race id -> list of heats, each a list of team ids
  *                      in finishing order. A heat not complete is [] (places entered for it
@@ -30,7 +30,7 @@
  *
  *   view.update(data)  redraw with new data, keeping the open tab; restarts the sheet reading.
  *   view.results()     the current results in bracket.json form.
- *   view.scheduleCsv(), view.standingsCsv()   the draft's two CSV exports, as text.
+ *   view.scheduleCsv(), view.standingsCsv()   the running order and the standings as CSV text.
  *   view.destroy()     stop reading the sheet and empty the element.
  *
  *   The pure parts, for tests and the Event Manager:
@@ -228,7 +228,7 @@ var RRBracket = (function () {
     return { results: kept, ignored: ignored };
   }
 
-  /* Everything the views need, worked out from the state (the draft's recompute). */
+  /* Everything the views need, worked out from the state. */
   function derive(state, lenient) {
     var n = state.teams.length, races = null, structErrors = null;
     if (state.structure) {
@@ -705,7 +705,7 @@ var RRBracket = (function () {
       return html;
     }
 
-    /* Bracket wires. Each round joins the next through one vertical line, as on Challonge. */
+    /* Bracket wires. Each round joins the next through one vertical line. */
     function drawWires() {
       if (!alive) return;
       var scrolls = root.querySelectorAll('[data-cv]');
@@ -1060,7 +1060,7 @@ var RRBracket = (function () {
     };
   }
 
-  /* ---------- the draft's CSV exports ---------- */
+  /* ---------- the CSV exports: running order and standings ---------- */
   /* One CSV line. A text cell a spreadsheet would run as a formula (starting with =, +, -, @,
    * a tab or a carriage return) gets a leading '; numbers are written as they are. */
   function csvLine(cells) {

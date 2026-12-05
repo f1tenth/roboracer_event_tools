@@ -208,10 +208,50 @@ def test_new_event_from_example(tmp_path, example_dir):
     assert settings["event"]["conference_name"] == "IROS"
     assert (target / "bracket.json").read_text() == (example_dir / "bracket.json").read_text()
     assert (target / "event-tools").is_file() and (target / ".gitignore").is_file()
+    # An event made from an example gets the event repository's README too.
+    assert (target / "README.md").read_text() == (load.starter_dir() / "README.md").read_text()
     assert not (target / "private").exists() and not (target / "docs").exists()
     assert "iros2026" in load.list_examples()
     with pytest.raises(ValueError, match="no example named"):
         load.new_event(tmp_path / "other", from_example="nope")
+
+
+def _fresh_event_repository(folder):
+    """What `git init` and `git submodule add ... roboracer_event_tools` leave behind."""
+    (folder / ".git").mkdir(parents=True)
+    (folder / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (folder / ".gitmodules").write_text('[submodule "roboracer_event_tools"]\n'
+                                        "\tpath = roboracer_event_tools\n")
+    (folder / "roboracer_event_tools").mkdir()
+    (folder / "roboracer_event_tools" / ".git").write_text("gitdir: ../.git/modules/x\n")
+    return folder
+
+
+@pytest.mark.parametrize("from_example", [None, "iros2026"])
+def test_new_event_in_a_fresh_event_repository(tmp_path, from_example):
+    """`event-tools new .` in a repository that holds only the toolkit submodule."""
+    repo = _fresh_event_repository(tmp_path / "my-event")
+    before = {p: p.read_bytes() for p in repo.rglob("*") if p.is_file()}
+    target = load.new_event(repo, from_example=from_example)
+    assert target == repo.resolve()
+    assert (repo / "event.json").is_file() and (repo / "event-tools").is_file()
+    assert (repo / "README.md").read_text() == (load.starter_dir() / "README.md").read_text()
+    assert {p: p.read_bytes() for p in before} == before, "the repository's own files are kept"
+    assert load.check(repo) == []
+
+
+@pytest.mark.parametrize("extra", ["README.md", "notes.txt", ".gitignore", "event.json", "docs",
+                                   "roboracer_event_tools_old"])
+def test_new_event_refuses_a_repository_holding_anything_else(tmp_path, extra):
+    repo = _fresh_event_repository(tmp_path / "my-event")
+    if extra in ("docs", "roboracer_event_tools_old"):
+        (repo / extra).mkdir()
+    else:
+        (repo / extra).write_text("mine\n")
+    names = sorted(p.name for p in repo.iterdir())
+    with pytest.raises(FileExistsError, match="not empty"):
+        load.new_event(repo)
+    assert sorted(p.name for p in repo.iterdir()) == names
 
 
 def test_toolkit_folders():

@@ -10,8 +10,9 @@ The event folder defaults to the current directory. The design defaults to the n
 `.json` track design in `<event>/tracks/generated/`. The picture is written to
 `<event>/tracks/tube_layout_<design name>.png`, and nothing else is written.
 
-An event folder inside the toolkit (such as the bundled example) is refused, because
-using a tool never writes into the toolkit: run it on a copy in a temporary folder.
+An event folder inside the toolkit (such as the bundled example) is refused, as by every
+command that writes: make an event folder of your own first, e.g.
+`event-tools new my-event --from iros2026`.
 
 A design file is a JSON object, as the track designer saves it:
 
@@ -37,7 +38,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..event.load import EVENT_FILE, toolkit_root
+from ..event.load import EVENT_FILE, InsideToolkit, refuse_inside_toolkit
 
 TUBE_M = 25.0 * 0.3048      # one tube: 25 ft = 7.62 m
 GAP = 0.50                  # two walls this close share one line of tubes ...
@@ -57,8 +58,12 @@ class TrackError(Exception):
     """The event folder or the design cannot be used; the message says why."""
 
 
-def _inside(path: Path, folder: Path) -> bool:
-    return path == folder or folder in path.parents
+def _refuse_inside_toolkit(path: Path, what: str) -> None:
+    """event.load.refuse_inside_toolkit, as a TrackError."""
+    try:
+        refuse_inside_toolkit(path, what)
+    except InsideToolkit as e:
+        raise TrackError(str(e)) from None
 
 
 # ---------------------------------------------------------------------------
@@ -68,21 +73,7 @@ def _inside(path: Path, folder: Path) -> bool:
 def event_folder(event_dir) -> Path:
     """The event folder, checked: a folder with an event.json, not inside the toolkit."""
     d = Path(os.path.realpath(event_dir if event_dir is not None else Path.cwd()))
-    toolkit = Path(os.path.realpath(toolkit_root()))
-    if _inside(d, toolkit):
-        if (d / EVENT_FILE).is_file():
-            source = d
-            why = (f"{d} is inside the toolkit ({toolkit}), which using a tool never writes to. "
-                   "Run on a copy in a temporary folder instead")
-        else:   # most likely started in the toolkit's folder without naming an event folder
-            source = toolkit / "examples" / "iros2026"
-            why = (f"{d} is not an event folder but part of the toolkit, which using a tool never "
-                   "writes to: name the event folder as the first argument. To try the bundled "
-                   "example, run on a copy of it in a temporary folder")
-        copy = Path(tempfile.gettempdir()) / source.name
-        raise TrackError(f"{why}, e.g.\n"
-                         f"  cp -r {source} {copy}\n"
-                         f"  uv run --group tracks python -m event_tools.tracks.tube_layout {copy}")
+    _refuse_inside_toolkit(d, "the event folder")
     if not d.is_dir():
         raise TrackError(f"{d} is not a folder")
     if not (d / EVENT_FILE).is_file():
@@ -424,10 +415,7 @@ class Result:
 def picture_path(event_dir: Path, design_path: Path) -> Path:
     """<event>/tracks/tube_layout_<design name>.png, checked to lie outside the toolkit."""
     folder = Path(event_dir) / OUT_DIR
-    real = Path(os.path.realpath(folder))
-    toolkit = Path(os.path.realpath(toolkit_root()))
-    if _inside(real, toolkit):
-        raise TrackError(f"{folder} leads into the toolkit ({real}), which using a tool never writes to")
+    _refuse_inside_toolkit(folder, "the tracks folder")    # e.g. a tracks/ linked into it
     if folder.exists() and not folder.is_dir():
         raise TrackError(f"{folder} is not a folder")
     return folder / f"{PICTURE_PREFIX}{Path(design_path).stem}.png"

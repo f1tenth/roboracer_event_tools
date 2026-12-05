@@ -161,7 +161,7 @@ def test_scrim_under_hero_text_is_at_least_the_strong_one():
 # Tokens
 # ---------------------------------------------------------------------------
 
-A2 = {  # PLAN.md, addendum A2
+DESIGN_TOKENS = {  # the tokens table of docs/design.md, "The brand layer"
     "rr-paper-50": "#fbfbfd", "rr-paper-100": "#f3f4f8", "rr-paper-200": "#e6e8f0",
     "rr-ink-950": "#07070d", "rr-ink-900": "#0e0f1a", "rr-ink-800": "#171a2b", "rr-ink-700": "#242841",
     "rr-text-strong": "#0b0c14", "rr-text-body": "#3b3f55", "rr-text-muted": "#62677f",
@@ -178,8 +178,8 @@ A2 = {  # PLAN.md, addendum A2
 }
 
 
-@pytest.mark.parametrize("name, value", sorted(A2.items()))
-def test_tokens_hold_the_values_of_addendum_a2(name, value):
+@pytest.mark.parametrize("name, value", sorted(DESIGN_TOKENS.items()))
+def test_tokens_hold_the_values_of_the_design_table(name, value):
     assert TOKENS[name].lower() == value.lower()
 
 

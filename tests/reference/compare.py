@@ -2,7 +2,8 @@
 
 The reference in tests/reference/iros2026/ is the IROS 2026 site as Jekyll built it
 from the old repository, frozen once. The Python site builder has to reproduce it,
-apart from these intended differences (PLAN.md, "Site builder"):
+apart from these intended differences (docs/design.md, "Intended differences from the
+former site"):
 
 1. File addresses: `event/images/...` is now `images/...`, `event/maps/...` is
    `maps/...`, `images/Roboracer/...` is `assets/roboracer/...`, and addresses are
@@ -14,8 +15,8 @@ apart from these intended differences (PLAN.md, "Site builder"):
 3. The home page's navigation and footer come from the shared layout.
 4. List items with nested lists gain a paragraph wrapper.
 5. Character escaping may be spelled differently.
-6. Navigation, home-page hero and footer follow roboracer.ai's design (PLAN.md,
-   addendum A2). A built page marks its main content with `data-compare="content"`
+6. Navigation, home-page hero and footer follow roboracer.ai's design (docs/design.md,
+   "The brand layer"). A built page marks its main content with `data-compare="content"`
    (one element or several); only that is compared, against the reference page's
    `#main` without its copyright line. A page with no such mark is compared whole.
 7. Letter case. The old theme set headings, buttons and the navigation in capitals
@@ -75,7 +76,7 @@ MOVED = (
 )
 # Files of the reference site that the new site intentionally does not publish.
 # The composed banner (photo with logos baked in) is replaced by a plain hero photo,
-# images/banner.jpg or .png, with the logos as page elements (PLAN.md, addendum A2).
+# images/banner.jpg or .png, with the logos as page elements (docs/design.md, "The brand layer").
 DROPPED = {"images/banner.png"}
 # Typos in the old site's own text, corrected in the toolkit: page -> [(old words, new words)].
 CORRECTIONS = {

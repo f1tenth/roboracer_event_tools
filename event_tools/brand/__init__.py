@@ -1,7 +1,7 @@
 """The Roboracer brand layer: colours, fonts and logo, defined once for the whole toolkit.
 
 The event site, the bracket and the Event Manager take their colours, fonts and logo
-from the files of this folder and define none of their own (PLAN.md, addendum A2):
+from the files of this folder and define none of their own (docs/design.md, "The brand layer"):
 
     tokens.css         the brand as CSS custom properties; styles nothing
     fonts/fonts.css    @font-face rules with addresses relative to that file

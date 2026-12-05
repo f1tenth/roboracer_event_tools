@@ -1,7 +1,8 @@
 /* Roboracer brand tokens: colours, fonts, type scale, spacing, shape, shadow, motion.
  *
- * The values are roboracer.ai's own (PLAN.md, addendum A2, and the custom properties of
- * the live stylesheet); see README.md in this folder for where each one comes from.
+ * The values are roboracer.ai's own (the tokens table of docs/design.md, "The brand layer",
+ * and the custom properties of the live stylesheet); see README.md in this folder for
+ * where each one comes from.
  * This file only defines custom properties: it styles nothing. The fonts are declared in
  * fonts/fonts.css. Nothing else in the toolkit defines a colour or a font.
  */

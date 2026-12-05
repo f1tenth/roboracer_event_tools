@@ -1,7 +1,7 @@
 [project]
 name = "roboracer-event-tools"
 version = "0.1.0"
-description = "Event-management tools for Roboracer races: site builder, Event Manager, bracket"
+description = "Event-management tools for RoboRacer races: site builder, Event Manager, bracket with live results, track tools"
 requires-python = ">=3.11"
 dependencies = [
     "jinja2>=3.1",
@@ -9,7 +9,7 @@ dependencies = [
     "openpyxl>=3.1",
     "pandas>=2.2",
     "pillow>=10.0",
-    # Only `event-tools convert` needs it, to read today's gallery.yml.
+    # Only `event-tools convert` needs it, to read the old site layout's gallery.yml.
     "pyyaml>=6.0",
 ]
 

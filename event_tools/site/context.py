@@ -43,7 +43,7 @@ RULES_TEXT = "rules_v3.md"
 RULES_STYLESHEET = "style.css"
 RULES_REPO_URL = "https://github.com/f1tenth/roboracer_rules"
 
-# Heading offsets (PLAN.md, "Heading levels, stated exactly"): event and toolkit pages
+# Heading offsets (docs/design.md, "Heading levels"): event and toolkit pages
 # move every heading down two levels; the general rules text, whose title line is
 # dropped, moves down one. Either way the first numbered level is a third-level heading.
 PAGE_HEADING_OFFSET = 2

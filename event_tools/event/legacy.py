@@ -1,8 +1,9 @@
-"""Convert an event in today's format into an event folder.
+"""Convert an event of the old site layout into an event folder.
 
-Today's format is the old site's `event/` folder: `event_config.json`, `schedule.csv`,
-`gallery.yml`, the hand-written pages (`competition_rules.md`, `faq.md`), the
-`snippets/` HTML blocks, `images/`, `maps/` and `tracks/`.
+Before the toolkit, each event's site was a copy of the whole previous site, with the
+event in its `event/` folder: `event_config.json`, `schedule.csv`, `gallery.yml`, the
+hand-written pages (`competition_rules.md`, `faq.md`), the `snippets/` HTML blocks,
+`images/`, `maps/` and `tracks/`.
 
 Every key of `event_config.json` is either mapped to a key of `event.json` (`MAPPING`),
 handled specially (`SPECIAL`) or dropped with a reason (`DROPPED`). A key that is
@@ -20,7 +21,7 @@ from pathlib import Path
 from .. import certification as cert
 from . import schema
 from .load import (EVENT_FILE, PRIVATE_FILE, SCAFFOLD, dump_json, format_front_matter,
-                   parse_front_matter, starter_dir)
+                   parse_front_matter, refuse_inside_toolkit, starter_dir)
 
 
 class UnmappedKeys(ValueError):
@@ -349,9 +350,11 @@ def convert(source, target_dir) -> list[str]:
     """Convert an old event folder (or its event_config.json) into target_dir.
 
     Returns notes for the organizer. Raises UnmappedKeys before writing anything when
-    the config has a key that is neither mapped nor dropped, and FileExistsError when
-    target_dir already holds an event.json.
+    the config has a key that is neither mapped nor dropped, FileExistsError when
+    target_dir already holds an event.json, and InsideToolkit when target_dir lies inside
+    the toolkit.
     """
+    refuse_inside_toolkit(target_dir, "the target folder")
     source = Path(source)
     if source.is_dir():
         old_dir, config_file = source, source / "event_config.json"

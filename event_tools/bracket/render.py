@@ -23,7 +23,7 @@ import math
 from pathlib import Path
 
 from .. import brand
-from ..event.load import Event, load_event
+from ..event.load import Event, load_event, refuse_inside_toolkit
 
 STATIC = Path(__file__).resolve().parent / "static"
 
@@ -196,8 +196,11 @@ def standalone_page(event: Event, *, brand_href: str | None = None,
 def export(event_dir, out_file) -> Path:
     """Write the bracket as one self-contained HTML file; returns its path.
 
-    Works for a folder that holds only teams.json and bracket.json.
+    Works for a folder that holds only teams.json and bracket.json. The event folder is
+    only read, so it may be the bundled example; out_file inside the toolkit is refused
+    (event.load.InsideToolkit).
     """
+    refuse_inside_toolkit(out_file, "the output file")
     event = load_event(event_dir)
     page = standalone_page(event)
     if page is None:

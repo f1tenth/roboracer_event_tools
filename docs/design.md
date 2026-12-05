@@ -20,8 +20,12 @@ its pin.
    folder; no tool calls another tool's internals to exchange event data. Everything an
    event is can be read, diffed and committed as plain files.
 2. **The toolkit is never written to by using it.** Building, managing or scoring an
-   event leaves the toolkit's `git status` clean. The bundled examples are built into a
-   temporary folder, never in place.
+   event leaves the toolkit's `git status` clean. Every command that writes (`new`,
+   `convert`, `manage`, `build`, `bracket sheet`, `bracket freeze`, `bracket export`,
+   `tube_layout`) refuses a folder or file inside the toolkit with one message, from
+   `event.load.refuse_inside_toolkit`, that points to
+   `event-tools new my-event --from iros2026`. Commands that only read (`check`, `serve`,
+   `build --out <temporary folder>`) work on the bundled example in place.
 3. **Each tool is usable alone.** The site builder needs only `event.json`. The bracket
    needs only `teams.json` and `bracket.json`, and exports as one self-contained HTML
    file for a race with no website, such as a class race.
@@ -124,12 +128,14 @@ anything, and its test fails on such a key. So no setting is lost silently.
 - **One layout.** Every page, the home page included, extends the same base template,
   so the navigation and the footer exist once.
 - **Markdown** is `markdown-it-py`, with typographic quotes and dashes, heading anchors
-  spelled as the former sites spelled them, and a `[[toc]]` contents list. Event and
-  toolkit pages move every heading down two levels (`#` becomes a third-level heading);
-  the general rules, whose title line is dropped, move down one.
+  spelled as the former sites spelled them, and a `[[toc]]` contents list.
+- **Heading levels.** Event pages and toolkit pages move every heading down two levels
+  (`#` becomes a third-level heading). The general rules have their title line removed
+  and move down one level (`##` becomes a third-level heading). Either way the first
+  numbered level is a third-level heading.
 - **Numbered headings.** The Rules page, and any page with `numbered_headings: true`,
-  gets the numbering stylesheet of the rules submodule with its selectors shifted to
-  the site's heading levels.
+  gets the numbering stylesheet of the rules submodule (`style.css`) with its heading
+  selectors shifted to the site's heading levels.
 - **The general rules** come from the `site/rules` submodule; the Rules page shows its
   short commit. An event freezes its rules version through its toolkit pin. Without the
   submodule checked out, the build warns and the Rules page links to the rules
@@ -146,6 +152,34 @@ anything, and its test fails on such a key. So no setting is lost silently.
   `.git` in the output is never touched. Nothing outside the output is written.
 - **`serve`** builds into a temporary folder, serves it on 127.0.0.1 and rebuilds when a
   file changes; it never changes `docs/`.
+
+### Intended differences from the former site
+
+`tests/reference/iros2026/` holds the IROS 2026 pages as Jekyll built them from the
+former site, frozen once. `tests/reference/compare.py` checks that the site built from
+`examples/iros2026/` has the same title, words, headings and anchors, links and media
+on every page, apart from these intended differences:
+
+1. **File addresses:** `event/images/...` is now `images/...`, `event/maps/...` is
+   `maps/...`, `images/Roboracer/...` is `assets/roboracer/...`, and addresses are
+   relative instead of starting with `/`.
+2. **The Results page:** the hand-written standings table is replaced by the bracket and
+   the standings drawn in the browser. The "Final Standings" heading and the paragraph
+   under it stay static and must match.
+3. **The home page's navigation and footer** come from the shared layout.
+4. **List items with nested lists** gain a paragraph around their text (a CSS rule keeps
+   the spacing as it was).
+5. **Character escaping** may be spelled differently (`&#39;` for `'`).
+6. **Navigation, home-page hero and footer** follow roboracer.ai's design (see the brand
+   layer). A built page marks its main content, and only that is compared; the rest is
+   checked by screenshot.
+7. **Letter case:** the former theme set headings, buttons and the navigation in
+   capitals with CSS; the new design shows text as written and spells the name
+   "RoboRacer", as roboracer.ai does. Words, heading texts and titles are compared
+   without regard to case; anchors and addresses exactly.
+8. **The conference logo** moved from below the race description into the home page's
+   hero.
+9. **Typos** in the toolkit's own text are corrected (`CORRECTIONS` in `compare.py`).
 
 ## The bracket and live results
 
@@ -322,27 +356,58 @@ holds only what the event publishes.
 ## The brand layer
 
 The site, the bracket and the Event Manager use RoboRacer's design language, taken from
-roboracer.ai: ink and paper grounds, violet, cyan and magenta accents, the
-cyan-to-magenta gradient, and three fonts (Space Grotesk for display, Manrope for text,
-JetBrains Mono for figures and labels). `event_tools/brand/` defines them once:
-`tokens.css` as CSS custom properties, the fonts as `.woff2` files with their licences,
-and the logos. Nothing else in the toolkit defines a colour or a font. Every file is
-bundled: no page fetches a font or anything else from another host, so the site and the
-manager look right offline. Logos are page elements rather than parts of a picture: the
-home page's hero is the event's plain photo (`images/banner.jpg` or `.png`) under an ink
-overlay, with the conference logo shown as an image. Text contrast meets WCAG AA,
-focus is visible, and layouts work from phone width up.
+roboracer.ai (the owner's ruling): ink and paper grounds, violet, cyan and magenta
+accents, the cyan-to-magenta gradient, and three fonts (Space Grotesk for display,
+Manrope for text, JetBrains Mono for figures and labels). `event_tools/brand/` defines
+them once: `tokens.css` as CSS custom properties, the fonts as `.woff2` files with their
+licences (all three under the SIL Open Font License), and the logos (the wordmark for
+dark and light grounds, the square mark, the favicon). The site, the bracket and the
+Event Manager take colours, fonts and logo from there and define none of their own.
 [`event_tools/brand/README.md`](../event_tools/brand/README.md) gives the source of
 every value.
+
+**The tokens**, from roboracer.ai's stylesheet, are the source of truth:
+
+| Group | Values |
+|---|---|
+| Paper (ground) | `#fbfbfd`, `#f3f4f8`, `#e6e8f0` |
+| Ink (dark surfaces) | `#07070d`, `#0e0f1a`, `#171a2b`, `#242841` |
+| Text | strong `#0b0c14`, body `#3b3f55`, muted `#62677f`; on ink `#f5f5fa`, muted on ink `#a8acc4` |
+| Accents | violet `#7c3aed` (primary buttons), deep violet `#6d28d9`, cyan `#00d1da`, magenta `#d946ef`, bright magenta `#e879f9`, deep magenta `#a21caf`, race amber `#f59e0b` |
+| Gradient | `linear-gradient(90deg, #00d1da, #fb00ff, #6d28d9)`; the logo mark runs `#00d1da` to `#fc00ff` |
+| Fonts | display: Space Grotesk (500, 600); text: Manrope (400, 600, 700); figures and small labels: JetBrains Mono (400, 600) |
+| Type | display sizes up to `clamp(2.75rem, 6vw, 5.5rem)`, with tight tracking (`-0.03em` to `-0.015em`) and line height near 1; body `1rem/1.6`; eyebrow `0.75rem`, tracking `0.14em`, mono, upper case |
+| Shape | radius `0.25rem` for buttons and cards, `0.375rem` for media, pill `999px` |
+| Shadow | card `0 1px 2px #0b0c140f, 0 4px 12px #0b0c140f`; nav `0 2px 8px #0b0c1414` |
+| Motion | fast `.18s`, base `.42s`; ease `cubic-bezier(.16,1,.3,1)`; reduced motion honoured |
+
+**The rules:**
+
+- No page fetches a font or any other asset from another host. Everything is bundled,
+  so the site and the manager look right with no network.
+- The site's layout follows roboracer.ai: an ink top bar with the wordmark, the event
+  label and the page links; on the home page a dark hero (the event's photo under an ink
+  overlay, an eyebrow line, a display heading); content on paper; an ink footer.
+- Logos are page elements, not baked into a picture. The hero's background is the
+  event's `images/banner.jpg` (or `.png`), a plain photo, and the conference logo is
+  shown as an image. The banner composer is gone with it: there is no `event-tools banner`
+  command, no `event.banner_logo_scale` setting and no banner section in the Event
+  Manager, and the starter ships the plain photo.
+- The former site's theme, HTML5 UP's "Massively", is removed with its scripts and its
+  credit; pages, content and addresses stay as they were.
+- Text contrast meets WCAG AA, focus is visible, and layouts work from phone width up.
 
 ## Track tools
 
 `event_tools/tracks/` holds `tube_layout.py`, which reads a track design from the
 event's `tracks/generated/`, shares one line of tubes where two walls touch, and writes
 a numbered picture into the event's `tracks/`; and the track designer, a separate Tk
-program kept as a git submodule with its own dependencies. Both are optional:
-`tube_layout` needs the `tracks` dependency group, and it refuses an event folder inside
-the toolkit, as the site builder refuses an output folder there. See
+program kept as a git submodule (the `freehand-drawing-and-editing` branch of
+`cedrichld/track_designer`) with its own dependencies. The designer saves the design as
+JSON beside its occupancy grid; the organizer moves the files into the event's
+`tracks/generated/`, where `tube_layout` finds the newest. Both are optional:
+`tube_layout` needs the `tracks` dependency group, and like every command that writes it
+refuses an event folder inside the toolkit. See
 [`event_tools/tracks/README.md`](../event_tools/tracks/README.md).
 
 ## Decisions and why
@@ -380,10 +445,4 @@ pandas in the certification code.
 - The toolkit has no licence yet: its owner has not chosen one.
 - It is not verified that Google Sheets keeps the dropdowns when the `.xlsx` is
   uploaded, nor how Google treats many viewers on one network reading the sheet.
-- The track designer pinned as a submodule saves only the occupancy grid (a PNG and a
-  YAML file); the design files `tube_layout` reads (with `points` and `point_widths`)
-  come from a later version of the designer.
-- Only the site builder and `tube_layout` refuse to write into the toolkit. The Event
-  Manager and the `bracket` commands accept an event folder inside it (the bundled
-  example), so for them the second rule holds only as long as nobody points them there.
 - Tested on Linux only; the Windows wrapper is written but not run.

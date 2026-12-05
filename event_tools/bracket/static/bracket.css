@@ -5,7 +5,7 @@
  * as ".rrb .rrb-x" outrank any host rule made of element names, classes and pseudo-classes;
  * the host's !important button colour is answered with !important on the viewer's buttons.
  *
- * Look: a Challonge-style sheet. Round bar on top, small numbered match boxes joined by
+ * Look: a tournament sheet. Round bar on top, small numbered match boxes joined by
  * wires, in the Roboracer brand. Every colour, font, radius and shadow is a brand token
  * (event_tools/brand/tokens.css, var(--rr-...)), which the host page provides: the event
  * site links tokens.css, the standalone page and the export inline it with the fonts, the
