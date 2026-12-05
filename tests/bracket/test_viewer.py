@@ -27,7 +27,7 @@ def test_bracket_view(browser, iros_page):
     soup = BeautifulSoup(browser.dump_dom(iros_page.as_uri()), "html.parser")
     root = soup.select_one("#rrb-page.rrb.rrb-page")
     assert root is not None and root["data-rrb-tab"] == "bracket"
-    assert soup.select_one(".rrb-h1").get_text(strip=True) == "Roboracer IROS 2026"
+    assert soup.select_one(".rrb-h1").get_text(strip=True) == "RoboRacer IROS 2026"
     assert soup.select_one(".rrb-champ .rrb-strong").get_text(strip=True) == "CarBonara"
     races = {mt["data-race"]: mt for mt in soup.select(".rrb-mt[data-race]")}
     assert sorted(races) == list("ABCDEFGHIJ")

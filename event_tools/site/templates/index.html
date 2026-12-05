@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}Roboracer {{ site.conference }}{% endblock %}
+{% block title %}RoboRacer {{ site.conference }}{% endblock %}
 {% block band %}{% endblock %}
 {# The content mark sits on the hero's heading and on the body below it. Headings carry
    no id: the comparison with the old site checks heading ids. #}
@@ -14,7 +14,7 @@
 			<div class="container hero__inner">
 				<div class="hero__text">
 					<p class="eyebrow hero__eyebrow">{{ site.conference }}{% if site.venue.location %} · {{ site.venue.location }}{% endif %}</p>
-					<h2 class="hero__title" data-compare="content">{{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</h2>
+					<h2 class="hero__title" data-compare="content">{{ site.race_number }} RoboRacer Autonomous Racing Competition</h2>
 					<p class="hero__lead">{{ site.conference_full }} ({{ site.conference }})</p>
 					<dl class="hero__facts">
 						<div>
@@ -49,9 +49,9 @@
 		<div class="home-body" data-compare="content">
 
 			<section class="home-about container">
-				<p class="home-about__intro">Roboracer Autonomous Racing is a semi-regular competition organized by an international
+				<p class="home-about__intro">RoboRacer Autonomous Racing is a semi-regular competition organized by an international
 					community of researchers, engineers, and autonomous systems enthusiasts. The teams
-					participating in {{ site.race_number }} Roboracer Racing Competition at {{ site.conference }} will build a 1:10 scaled
+					participating in {{ site.race_number }} RoboRacer Racing Competition at {{ site.conference }} will build a 1:10 scaled
 					autonomous
 					race car according to a given specification and write software for it to fulfill the
 					objectives for the competition: Don't crash and minimize laptime.</p>
@@ -69,7 +69,7 @@
 {{ home.format_text | markdown }}
 {% if home.sim %}
 					<p>
-						The {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League is a virtual benchmark competition where teams can
+						The {{ home.sim.edition ~ " " if home.sim.edition }}RoboRacer Sim Racing League is a virtual benchmark competition where teams can
 						participate remotely. The teams will be provided with a simulator environment and a
 						standardized car model. The teams will have to write software for their car to fulfill the
 						objectives for the competition: Don't crash and minimize laptime. The teams will submit
@@ -79,16 +79,12 @@
 						simulator. The Sim Racing League is a great opportunity for teams to participate in the
 						competition without the need to build a physical car and travel to the competition.
 {% if home.sim.website_url %}
-						For more information on the {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League, please visit the <a
+						For more information on the {{ home.sim.edition ~ " " if home.sim.edition }}RoboRacer Sim Racing League, please visit the <a
 							href="{{ home.sim.website_url }}">{{ home.sim.edition ~ " " if home.sim.edition }}Sim Racing League website</a>.
 {% endif %}
 					</p>
 {% endif %}
 				</div>
-{% if home.logo %}
-
-				<a class="home-about__logo logo-plate"{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %}><img src="{{ home.logo.src }}" alt="{{ site.conference }}" /></a>
-{% endif %}
 			</section>
 {% if home.sponsors %}
 

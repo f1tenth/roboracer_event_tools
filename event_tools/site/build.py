@@ -168,7 +168,9 @@ def render_site(event: Event, stage: Path, warnings: list[str]) -> list[str]:
     for name, html in pages.items():
         _write_text(stage / name, html)
     try:
-        bracket_page = bracket_render.standalone_page(event)
+        # The site's bracket.html links the site's copy of the brand files.
+        bracket_page = bracket_render.standalone_page(event, brand_href=ctx_mod.BRAND_HREF,
+                                                      home_href="index.html")
     except Exception as e:  # the bracket package must never break the rest of the site
         warnings.append(f"bracket: bracket.html failed ({e.__class__.__name__}: {e})")
         bracket_page = None

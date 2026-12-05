@@ -35,6 +35,30 @@
   --rr-magenta-bright: #e879f9;
   --rr-magenta-deep: #a21caf;
   --rr-race: #f59e0b;
+  /* Made for the toolkit (roboracer.ai has no such colour): violet light enough for
+     text, links and focus rings on ink, and race amber deep enough for text on paper */
+  --rr-violet-light: #a78bfa;
+  --rr-race-deep: #b45309;
+
+  /* Tints: a selected or highlighted ground, under strong text */
+  --rr-violet-tint: #7c3aed1a;
+  --rr-violet-tint-on-ink: #a78bfa29;
+  --rr-cyan-tint: #00d1da24;
+
+  /* Status: errors, warnings and success, on paper and on ink, each with a tint for its
+     ground. The toolkit's own (roboracer.ai shows no status); every pair is AA. */
+  --rr-danger: #c4161c;
+  --rr-danger-tint: #fdeceb;
+  --rr-danger-on-ink: #ff8a80;
+  --rr-danger-tint-on-ink: #3a1d1d;
+  --rr-warning: #8a5a00;
+  --rr-warning-tint: #fff3d6;
+  --rr-warning-on-ink: #f2c063;
+  --rr-warning-tint-on-ink: #3a2e14;
+  --rr-success: #17703f;
+  --rr-success-tint: #e3f4ea;
+  --rr-success-on-ink: #6fd49b;
+  --rr-success-tint-on-ink: #16301f;
 
   /* The gradient: an accent (a rule, a hairline), never a ground for text */
   --rr-grad-start: #fb00ff;
@@ -43,20 +67,25 @@
   --rr-gradient-logo: linear-gradient(90deg, #00d1da, #fc00ff);
 
   /* Hairlines: paper-200 and text at 40% on paper (outline buttons); text-on-ink at
-     10% and 40% on ink */
+     10% and 40% on ink. Form controls take line-control on paper and line-on-ink-strong
+     on ink: both 3:1 against their ground. */
   --rr-line: var(--rr-paper-200);
   --rr-line-strong: #0b0c1466;
+  --rr-line-control: #0b0c1480;
   --rr-line-on-ink: #f5f5fa1a;
   --rr-line-on-ink-strong: #f5f5fa66;
 
   /* Scrims: ink laid over a photo. The strong one is under text. */
   --rr-scrim-strong: #07070dd1;
   --rr-scrim-soft: #07070d40;
+  /* Behind a dialog */
+  --rr-backdrop: #07070d80;
 
   /* Fonts */
   --rr-font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --rr-font-text: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --rr-font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --rr-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --rr-weight-regular: 400;
   --rr-weight-medium: 500;
   --rr-weight-semibold: 600;
@@ -106,6 +135,7 @@
   --rr-shadow-card: 0 1px 2px #0b0c140f, 0 4px 12px #0b0c140f;
   --rr-shadow-card-hover: 0 2px 4px #0b0c1414, 0 12px 28px #0b0c141a;
   --rr-shadow-nav: 0 2px 8px #0b0c1414;
+  --rr-shadow-overlay: 0 12px 40px #07070d40;
 
   /* Motion */
   --rr-duration-fast: 0.18s;

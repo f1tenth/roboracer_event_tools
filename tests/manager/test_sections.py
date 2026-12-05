@@ -54,6 +54,7 @@ def package_copy(tmp_path) -> Path:
     shutil.copy2(PACKAGE / "__init__.py", dst / "__init__.py")
     shutil.copytree(PACKAGE / "event", dst / "event", ignore=ignore)
     shutil.copytree(PACKAGE / "manager", dst / "manager", ignore=ignore)
+    shutil.copytree(PACKAGE / "brand", dst / "brand", ignore=ignore)   # the manager serves it
     sections = dst / "manager" / "sections"
     (sections / "notes.py").write_text(readme_example("# sections/notes.py"))
     (dst / "manager" / "ui" / "sections" / "notes.js").write_text(readme_example("// ui/sections/notes.js"))

@@ -1,10 +1,18 @@
 """The two functions the site builder calls, and the standalone export.
 
-Both pages carry everything inline (stylesheet, data, scripts), because a page opened from
-disk cannot fetch a local file. The viewer in the visitor's browser draws the standings and
-the bracket from the data; the only request it makes is to the results sheet, when one is
-configured. The standalone page also links the draft's Google Fonts, with system fonts as
-the fallback; the Results page block does not.
+Both carry the viewer inline (stylesheet, data, scripts), because a page opened from disk
+cannot fetch a local file. The viewer in the visitor's browser draws the standings and the
+bracket from the data; the only request it makes is to the results sheet, when one is
+configured. Nothing is fetched from any other host.
+
+The look comes from the brand layer (event_tools/brand): bracket.css uses only its tokens.
+How the tokens and fonts reach each page:
+
+* The Results page block carries neither: the event site around it links them.
+* The standalone page (bracket.html, and the file `export` writes) inlines them,
+  fonts as data addresses (`brand.embedded_css()`), so the single file works offline from
+  disk. The site builder passes `brand_href` instead, and its bracket.html links the
+  site's own copy of the brand files.
 """
 
 from __future__ import annotations
@@ -14,16 +22,10 @@ import json
 import math
 from pathlib import Path
 
+from .. import brand
 from ..event.load import Event, load_event
 
 STATIC = Path(__file__).resolve().parent / "static"
-
-FONT_LINKS = (
-    '<link rel="preconnect" href="https://fonts.googleapis.com">\n'
-    '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n'
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500'
-    '&amp;family=Manrope:wght@400..700&amp;family=Space+Grotesk:wght@500..700&amp;display=swap">'
-)
 
 
 def _static(name: str) -> str:
@@ -67,17 +69,24 @@ def _script_json(value) -> str:
 
 
 def bracket_title(event: Event) -> str:
-    """bracket.json's title, else "Roboracer <conference> <year>" (or "Roboracer bracket"
+    """bracket.json's title, else "RoboRacer <conference> <year>" (or "RoboRacer bracket"
     for a folder with no event.json)."""
     b = event.bracket or {}
     title = b.get("title")
     if isinstance(title, str) and title.strip():
         return title.strip()
+    label = event_label(event)
+    return f"RoboRacer {label}" if label else "RoboRacer bracket"
+
+
+def event_label(event: Event) -> str:
+    """The event as the bar shows it, "<conference> <year>" ("" for a folder with no
+    event.json, or one that names neither)."""
     if "event.json" not in event.mtimes:
-        return "Roboracer bracket"
+        return ""
     ev = event.settings.get("event", {}) if isinstance(event.settings, dict) else {}
     parts = [str(ev.get(k) or "").strip() for k in ("conference_name", "year")]
-    return " ".join(["Roboracer"] + [p for p in parts if p])
+    return " ".join(p for p in parts if p)
 
 
 def view_data(event: Event) -> dict:
@@ -124,28 +133,64 @@ def results_block(event: Event) -> str:
             + '</div>\n')
 
 
-def _page(event: Event, options: dict | None = None) -> str:
+def _brand_head(brand_href: str | None) -> str:
+    """The brand's fonts, tokens and favicon: linked from brand_href (a site's copy of
+    event_tools/brand), or inlined when it is None."""
+    if brand_href is not None:
+        base = html.escape(brand_href.rstrip("/"), quote=True)
+        return (f'<link rel="icon" href="{base}/logo/{brand.LOGOS["favicon"]}" type="image/svg+xml">\n'
+                f'<link rel="stylesheet" href="{base}/fonts/fonts.css">\n'
+                f'<link rel="stylesheet" href="{base}/tokens.css">\n')
+    css = brand.embedded_css()
+    if "</style" in css.lower():
+        raise ValueError("the brand stylesheet contains '</style'; it cannot be inlined")
+    return (f'<link rel="icon" href="{brand.logo_data_uri("favicon")}" type="image/svg+xml">\n'
+            f'<style>{css}</style>\n')
+
+
+def _page_bar(event: Event, home_href: str | None) -> str:
+    """The ink bar on top of the standalone page: the wordmark (a link to home_href when
+    given) and the event, as on the event site."""
+    mark = brand.logo_svg("wordmark-on-dark").strip()
+    if home_href:
+        mark = f'<a class="rrb-pagebar-mark" href="{html.escape(home_href, quote=True)}">{mark}</a>'
+    else:
+        mark = f'<span class="rrb-pagebar-mark">{mark}</span>'
+    label = html.escape(event_label(event) or "Bracket")
+    return (f'<header class="rrb rrb-pagebar" data-compare="skip">{mark}'
+            f'<span class="rrb-pagebar-event">{label}</span></header>\n')
+
+
+def _page(event: Event, options: dict | None = None, brand_href: str | None = None,
+          home_href: str | None = None) -> str:
     opts = {"layout": "page"}
     opts.update(options or {})
     title = html.escape(bracket_title(event))
     return ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<title>Bracket \u00b7 {title}</title>\n'
-            f'{FONT_LINKS}\n'
-            '<style>html, body { margin: 0; background: #FBFBFD; }</style>\n'
+            + _brand_head(brand_href)
+            + '<style>html, body { margin: 0; background: var(--rr-paper-50); }</style>\n'
             f'<style>{_static("bracket.css")}</style>\n'
             '</head>\n<body>\n'
-            '<div id="rrb-page" data-compare="skip"></div>\n'
+            + _page_bar(event, home_href)
+            + '<div id="rrb-page" data-compare="skip"></div>\n'
             + NOSCRIPT
             + _viewer(event, "rrb-page", opts)
             + '</body>\n</html>\n')
 
 
-def standalone_page(event: Event) -> str | None:
-    """All of bracket.html, the full-screen bracket. None when the event has no bracket.json."""
+def standalone_page(event: Event, *, brand_href: str | None = None,
+                    home_href: str | None = None) -> str | None:
+    """All of bracket.html, the full-screen bracket. None when the event has no bracket.json.
+
+    By default the page is one self-contained file: the brand's tokens and fonts are
+    inlined. brand_href (e.g. "assets/brand" on the event site) links that copy of the
+    brand files instead; home_href makes the wordmark a link (e.g. "index.html").
+    """
     if event.bracket is None:
         return None
-    return _page(event)
+    return _page(event, brand_href=brand_href, home_href=home_href)
 
 
 def export(event_dir, out_file) -> Path:

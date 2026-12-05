@@ -1,8 +1,7 @@
 # The Roboracer brand layer
 
 Roboracer's colours, fonts and logo, defined once for the whole toolkit (PLAN.md,
-addendum A2). The event site uses it now; the bracket and the Event Manager take it up
-next.
+addendum A2). The event site, the bracket and the Event Manager all take them from here.
 
 **The rule: Nothing else in the toolkit defines a colour or a font.** A stylesheet,
 template or script elsewhere refers to the custom properties of `tokens.css`
@@ -27,8 +26,15 @@ colour or font is added here first, with its source.
 | `logo/favicon.ico` | The favicon at 16, 32, 48 and 64 px, rendered from `favicon.svg`. |
 | `__init__.py` | Helpers, standard library only: the folder paths, `published_files()` and `copy_to(dest)` (what a site copies and the copy itself), `tokens()` and `token(name)`, `font_faces_css(embed=False)`, `embedded_css()` (fonts as `data:` addresses plus tokens, one CSS text with no outside address, for single-file pages such as the exported bracket), `logo_svg(name)`, `logo_data_uri(name)`. |
 
-The site builder copies the published files (CSS, fonts, licences, logo) to
-`assets/brand/` of every built site and the favicon to the site root.
+## How each kind of page gets the tokens and fonts
+
+| Page | How |
+|---|---|
+| The event site | The builder copies the published files (CSS, fonts, licences, logo) to `assets/brand/` and the favicon to the site root; every page links `assets/brand/fonts/fonts.css` and `assets/brand/tokens.css`. |
+| The Results page's bracket block | Carries neither: the site around it provides them. Its `bracket.css` uses only the tokens. |
+| The site's `bracket.html` | Links the site's copy (`bracket.render.standalone_page(event, brand_href="assets/brand", home_href="index.html")`). |
+| `event-tools bracket export`, and `standalone_page(event)` by default | One self-contained file: `embedded_css()` inlined, the fonts as data addresses, the favicon as a data address. It works offline from disk. |
+| The Event Manager | Its server serves the published files from this folder at `/brand/` (and the favicon at `/favicon.ico`), on its own origin; `ui/index.html` links `/brand/fonts/fonts.css` and `/brand/tokens.css`, and `ui/app.css` maps its properties onto the tokens, light and dark. |
 
 ## Where every value and file comes from
 
@@ -59,6 +65,16 @@ plain: `--color-rr-violet` is `--rr-violet`, `--color-ink-950` is `--rr-ink-950`
 - `--rr-measure` (`46rem`): the reading width of prose. The live site sets lead text at
   "max 60ch" and has no named measure.
 - `--rr-weight-*`: the weights the brand uses, named.
+- For the bracket and the Event Manager (roboracer.ai has no forms, status or dark
+  controls): `--rr-violet-light` (`#a78bfa`, violet for text and focus on ink),
+  `--rr-race-deep` (`#b45309`, race amber for text on paper), the tints
+  `--rr-violet-tint`, `--rr-violet-tint-on-ink`, `--rr-cyan-tint` (selected and
+  highlighted grounds), the status colours `--rr-danger`, `--rr-warning`,
+  `--rr-success` with their `-tint`, `-on-ink` and `-tint-on-ink` forms (the values the
+  Event Manager and the bracket draft already used), `--rr-line-control` (form control
+  outlines, 3:1 on paper), `--rr-backdrop` and `--rr-shadow-overlay` (dialogs), and
+  `--rr-font-emoji` (the medals of the standings). Every text and ground pair is tested
+  for WCAG AA in tests/brand and tests/manager.
 
 **Fonts:** the Latin subsets Google Fonts serves for the families, unchanged:
 

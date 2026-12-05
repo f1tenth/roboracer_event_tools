@@ -160,8 +160,8 @@ def test_no_file_refers_to_another_host(built_example, built_starter):
                 assert m.group(1).lower() in NAMESPACE_HOSTS, f"{path.relative_to(out)}: {m.group(0)}"
 
 
-@pytest.mark.xfail(strict=True, reason="WP-B phase 2: bracket.html still loads its fonts from Google")
 def test_bracket_page_fetches_nothing_from_another_host(built_example):
+    """The site's bracket.html links the site's own copy of the brand files."""
     soup = BeautifulSoup((built_example[0] / BRACKET_PAGE).read_text(encoding="utf-8"), "html.parser")
     for el in soup.select("link[href], script[src]"):
         address = el.get("href") or el.get("src")
@@ -192,7 +192,7 @@ def test_home_hero(built_example, built_starter):
     soup = BeautifulSoup((built_example[0] / "index.html").read_text(encoding="utf-8"), "html.parser")
     hero = soup.select_one("main section.hero")
     title = hero.select_one('h2[data-compare="content"]')
-    assert title.get_text() == "31st Roboracer AUTONOMOUS Racing Competition"
+    assert title.get_text() == "31st RoboRacer Autonomous Racing Competition"
     text = " ".join(hero.get_text(" ").split())
     for words in ("31st", "IROS 2026", "IEEE/RSJ International Conference on Intelligent Robots and Systems",
                   "September 27th - 30th 2026", "David L. Lawrence Convention Center",
@@ -206,7 +206,7 @@ def test_home_hero(built_example, built_starter):
     soup = BeautifulSoup((built_starter[0] / "index.html").read_text(encoding="utf-8"), "html.parser")
     hero = soup.select_one("main section.hero")
     text = " ".join(hero.get_text(" ").split())
-    assert "Nth Roboracer AUTONOMOUS Racing Competition" in text and "CONF 2027" in text
+    assert "Nth RoboRacer Autonomous Racing Competition" in text and "CONF 2027" in text
     assert "Venue Name, City, Country" in text and "Month Day - Day 2027" in text
     assert hero.select_one(".hero__photo")["src"] == "images/banner.jpg"
     assert hero.select_one(".hero__logo") is None
@@ -244,7 +244,7 @@ def test_heading_levels_of_rules(built_example):
     out, _ = built_example
     html = (out / "rules.html").read_text(encoding="utf-8")
     soup = BeautifulSoup(html, "html.parser")
-    assert soup.select_one("header.page-head h2").get_text() == "Roboracer Rules"
+    assert soup.select_one("header.page-head h2").get_text() == "RoboRacer Rules"
     assert [h.get_text() for h in soup.select("main .prose :is(h1, h2, h3)") if "RoboRacer Rules" in h.get_text()] == []
     assert '<h3 id="general">General</h3>' in html
     assert '<h4 id="vehicle-parameters">Vehicle parameters</h4>' in html
@@ -311,7 +311,7 @@ def test_starter_builds_without_warnings(built_starter, reference_compare):
 def test_starter_pages_are_neutral(built_starter):
     out, _ = built_starter
     index = (out / "index.html").read_text(encoding="utf-8")
-    assert "Nth Roboracer AUTONOMOUS Racing Competition" in index
+    assert "Nth RoboRacer Autonomous Racing Competition" in index
     assert "Sponsored By" not in index and "Organizers:" not in index and 'class="image main"' not in index
     assert "Results will be posted after the competition." in (out / "results.html").read_text(encoding="utf-8")
     assert "Photos and videos will be posted here after the event." in (out / "photos.html").read_text(encoding="utf-8")
@@ -422,7 +422,7 @@ def test_extra_event_page_is_built_and_listed(tmp_path):
     report = build(event, tmp_path / "out")
     assert "travel.html" in report.pages
     html = (tmp_path / "out" / "travel.html").read_text(encoding="utf-8")
-    assert "<title>Roboracer CONF 2027 | Travel</title>" in html
+    assert "<title>RoboRacer CONF 2027 | Travel</title>" in html
     assert '<h3 id="getting-there">Getting there</h3>' in html
     resources = (tmp_path / "out" / "race_resources.html").read_text(encoding="utf-8")
     assert '<a href="travel.html">Travel</a>' in resources

@@ -6,7 +6,8 @@
 // sections/schedule.py.
 
 const STYLE = new URL("./schedule.css", import.meta.url).pathname;
-const PREVIEW_STYLES = ["/ui/app.css", STYLE];
+// app.css takes its values from the brand tokens, so they go into the frame first.
+const PREVIEW_STYLES = ["/brand/tokens.css", "/ui/app.css", STYLE];
 
 export async function mount(element, context) {
   const { h } = context.forms;

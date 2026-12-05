@@ -40,10 +40,10 @@ The conference that hosts the race, its venue, and how to reach the organizers.
 | `event.conference_name` | text | `"CONF"` | **Conference acronym.** e.g. IROS. With the year it forms `{{ conference }}`. |
 | `event.conference_full_name` | text | `"Conference Full Name"` | **Conference full name.** Without the year, e.g. IEEE/RSJ International Conference on Intelligent Robots and Systems. |
 | `event.year` | text | (empty) | **Year.** e.g. 2026. |
-| `event.race_number` | text | `"Nth"` | **Race number.** Which Roboracer race this is, e.g. 31st. |
+| `event.race_number` | text | `"Nth"` | **Race number.** Which RoboRacer race this is, e.g. 31st. |
 | `event.conference_dates` | text | `"Month Day - Day"` | **Conference dates.** As shown on the home page, without the year, e.g. September 27th - 30th. |
 | `event.conference_url` | url | (empty) | **Conference website.** |
-| `event.conference_logo` | path | (empty) | **Conference logo.** Shown on the home page, over the hero photo and beside the introduction, e.g. `images/IROS.png`. |
+| `event.conference_logo` | path | (empty) | **Conference logo.** Shown on the home page, over the hero photo, e.g. `images/IROS.png`. |
 | `event.venue_name` | text | `"Venue Name"` | **Venue.** |
 | `event.location` | text | `"City, Country"` | **Location.** City and country of the venue. |
 | `event.venue_url` | url | (empty) | **Venue website.** |

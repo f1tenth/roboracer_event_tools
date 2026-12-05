@@ -85,7 +85,7 @@ NAV = (
 # The event's contact email is inserted after the website.
 SOCIAL = (
     ("X (Twitter)", "https://x.com/RoboRacerAi", "x"),
-    ("Roboracer website", "https://roboracer.ai/", "website"),
+    ("RoboRacer website", "https://roboracer.ai/", "website"),
     ("Slack", "https://join.slack.com/t/robo-racer/shared_invite/zt-2sfu4qr7p-3oe27mCnH98muwRR9uEAbg",
      "slack"),
     ("GitHub", "https://github.com/f1tenth", "github"),
@@ -98,11 +98,11 @@ TOOLKIT_PAGES = {
     "timeline": ("", "Timeline", "timeline"),
     "race_schedule": ("Race Day Schedule", "Schedule", "schedule"),
     "race_resources": ("", "Race Resources", "race"),
-    "roboracer_resources": ("Roboracer Resources", "Getting Started", "f1tenth"),
+    "roboracer_resources": ("RoboRacer Resources", "Getting Started", "f1tenth"),
     "registration": ("Registration", "Registration", "reg"),
     "results": ("Results", "Results", "results"),
     "photos": ("Photos and Videos", "Photos", "photos"),
-    "rules": ("Roboracer Rules", "", "race"),
+    "rules": ("RoboRacer Rules", "", "race"),
 }
 NUMBERED_TOOLKIT_PAGES = ("rules",)
 # Toolkit pages written in Markdown, in pages/<name>.md next to this module.

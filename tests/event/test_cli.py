@@ -55,7 +55,7 @@ def test_build_into_a_folder(capsys, example_dir, tmp_path):
     before = sorted(p.name for p in example_dir.iterdir())
     status, out, _ = run(capsys, "build", example_dir, "--out", tmp_path / "site")
     assert status == 0
-    assert "Roboracer IROS 2026" in (tmp_path / "site" / "index.html").read_text()
+    assert "RoboRacer IROS 2026" in (tmp_path / "site" / "index.html").read_text()
     assert sorted(p.name for p in example_dir.iterdir()) == before, "the example is not written to"
     status, out, _ = run(capsys, "build", example_dir, "--out", tmp_path / "site")
     assert "0 written" in out

@@ -18,6 +18,13 @@ apart from these intended differences (PLAN.md, "Site builder"):
    addendum A2). A built page marks its main content with `data-compare="content"`
    (one element or several); only that is compared, against the reference page's
    `#main` without its copyright line. A page with no such mark is compared whole.
+7. Letter case. The old theme set headings, buttons and the navigation in capitals
+   with CSS, so the case written in the source ("Roboracer AUTONOMOUS Racing") was
+   never seen. The new design shows text as written and follows roboracer.ai's
+   spelling ("RoboRacer Autonomous Racing"). Words, heading texts and the title are
+   compared without regard to case; heading anchors and addresses still exactly.
+8. On the home page the conference logo moved from below the race description into
+   the hero, which is outside the compared content.
 
 What is compared, page by page: the title, the visible words, the headings (level,
 anchor id, text) and the links and media addresses, in document order.
@@ -88,6 +95,9 @@ def parse(path: Path) -> BeautifulSoup:
 
 def strip_reference(soup: BeautifulSoup, page: str) -> None:
     """Remove from the reference what the new site intentionally renders differently."""
+    if page == "index.html":
+        for link in soup.select("a.image.main"):  # the conference logo (intended difference 8)
+            link.decompose()
     if page == "results.html":
         for table in soup.select("table.results-table"):
             wrapper = table.find_parent("div", class_="table-wrapper")
@@ -142,7 +152,7 @@ def visible_words(soup: BeautifulSoup) -> list[str]:
 def headings(soup: BeautifulSoup) -> list[tuple[str, str, str]]:
     out = []
     for h in soup.find_all(re.compile(r"^h[1-6]$")):
-        text = re.sub(r"\s+", " ", h.get_text(" ")).strip()
+        text = re.sub(r"\s+", " ", h.get_text(" ")).strip().casefold()
         out.append((h.name, h.get("id") or "", text))
     return out
 
@@ -204,11 +214,12 @@ def compare_page(built: Path, reference: Path, limit: int = 8) -> PageResult:
 
     ref_title = ref.title.get_text().strip() if ref.title else ""
     new_title = new.title.get_text().strip() if new.title else ""
-    if ref_title != new_title:
+    if ref_title.casefold() != new_title.casefold():
         result.problems.append(f"title: reference {ref_title!r}, built {new_title!r}")
 
     ref, new = content_regions(ref, new)
-    ref_words, new_words = visible_words(ref), visible_words(new)
+    ref_words = [w.casefold() for w in visible_words(ref)]
+    new_words = [w.casefold() for w in visible_words(new)]
     result.words = len(ref_words)
     result.problems += sequence_problems("words", ref_words, new_words, limit)
     result.problems += sequence_problems("headings", headings(ref), headings(new), limit)

@@ -94,7 +94,7 @@ function titleOf(id) {
 function renderHeader() {
   const ev = (app.state.settings && app.state.settings.event) || {};
   const name = [ev.conference_name, ev.year].filter(Boolean).join(" ");
-  $("#event-name").textContent = [name, ev.race_number && `${ev.race_number} Roboracer race`].filter(Boolean).join(" · ");
+  $("#event-name").textContent = [name, ev.race_number && `${ev.race_number} RoboRacer race`].filter(Boolean).join(" · ");
   $("#event-dir").textContent = app.state.event_dir;
   updateDirtyMarks();
 }

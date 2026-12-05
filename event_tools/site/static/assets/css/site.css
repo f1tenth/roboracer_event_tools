@@ -411,27 +411,32 @@ a {
 	object-position: 60% 60%;
 }
 
-/* Ink over the photo: solid at the left edge, at least the strong scrim up to past the
-   text column, then fading so the photo shows to the right. Text only ever sits on the
-   strong scrim or on solid ink. The text column (46rem in the centred 72rem container)
-   ends at most at max(gutter + 46rem, 50% + 10rem + gutter); the scrim holds to
-   max(gutter + 48rem, 50% + 12rem), which is always further right. */
+/* Ink over the photo, as on roboracer.ai's hero: the strong scrim behind the text column,
+   much lighter beyond it so the photo reads, and solid ink at the foot. Text only ever
+   sits on the strong scrim (AA even over a white photo, tests/brand). The text column
+   (40rem in the centred 72rem container) ends at most at
+   max(gutter + 40rem, 50% + 4rem + gutter); --hero-text-edge is always further right. */
+.hero {
+	--hero-text-edge: max(calc(var(--gutter) + 42rem), calc(50% + 6rem));
+}
+
 .hero::before {
 	content: "";
 	position: absolute;
 	inset: 0;
 	z-index: -1;
 	background:
-		linear-gradient(0deg, var(--rr-ink-950) 0%, transparent 30%),
+		linear-gradient(0deg, var(--rr-ink-950) 0%, transparent 22%),
 		linear-gradient(90deg, var(--rr-ink-950) 0%,
-			var(--rr-scrim-strong) max(calc(var(--gutter) + 48rem), calc(50% + 12rem)),
-			var(--rr-scrim-soft) 100%);
+			var(--rr-scrim-strong) var(--hero-text-edge),
+			var(--rr-scrim-soft) calc(var(--hero-text-edge) + 12rem),
+			transparent 100%);
 }
 
 .hero__inner {
 	position: relative;
 	display: grid;
-	grid-template-columns: minmax(0, 46rem) minmax(0, 1fr);
+	grid-template-columns: minmax(0, 40rem) minmax(0, 1fr);
 	align-items: end;
 	gap: 2.5rem;
 	min-height: min(80vh, 46rem);
@@ -1316,7 +1321,7 @@ a.logo-plate[href]:hover {
 	position: sticky;
 	top: calc(var(--bar-height) + 1.5rem);
 	grid-column: 2;
-	grid-row: 1 / span 3;
+	grid-row: 1 / span 2;
 	margin: 0;
 }
 
@@ -1333,13 +1338,6 @@ a.logo-plate[href]:hover {
 	grid-row: 2;
 }
 
-.home-about__logo {
-	grid-column: 1;
-	grid-row: 3;
-	justify-self: start;
-	width: min(13rem, 100%);
-	margin-top: 1rem;
-}
 
 @media (max-width: 56rem) {
 	.home-about {
@@ -1354,11 +1352,6 @@ a.logo-plate[href]:hover {
 	.home-about__media {
 		position: static;
 		margin: 0.5rem 0 2rem;
-	}
-
-	.home-about__logo {
-		margin-top: 0.5rem;
-		width: 12rem;
 	}
 }
 
@@ -1597,9 +1590,17 @@ a.sponsor-row__item[href]:hover img {
 	}
 }
 
-/* The Results page holds the bracket package's own block at full container width */
+/* The Results page holds the bracket package's own block at full container width; its
+   "Bracket" heading takes the size of the page's other third-level headings. */
 .results-block {
 	margin: 2rem 0;
+}
+
+.results-block .rrb.rrb-embed .rrb-h {
+	font-size: var(--rr-size-display-s);
+	line-height: var(--rr-leading-display-s);
+	letter-spacing: var(--rr-tracking-display-s);
+	padding-bottom: 0.625rem;
 }
 
 /* ------------------------------------------------------------------------------------

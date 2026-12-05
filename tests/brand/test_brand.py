@@ -85,7 +85,49 @@ PAIRS = [
     ("rr-violet", "rr-white", 3.0, "focus ring on cards"),
     ("rr-text-on-ink", "rr-ink-950", 3.0, "focus ring on ink"),
     ("rr-text-on-ink", "rr-ink-900", 3.0, "focus ring on the title band"),
+    # status, on paper and in the manager's dark scheme
+    *[(fg, bg, 4.5, "status text")
+      for fg in ("rr-danger", "rr-warning", "rr-success", "rr-race-deep")
+      for bg in ("rr-white", "rr-paper-50", "rr-paper-100")],
+    ("rr-danger", "rr-danger-tint", 4.5, "error summary"),
+    ("rr-warning", "rr-warning-tint", 4.5, "changed dates"),
+    ("rr-success", "rr-success-tint", 4.5, "success notes"),
+    *[(fg, bg, 4.5, "status text on ink")
+      for fg in ("rr-danger-on-ink", "rr-warning-on-ink", "rr-success-on-ink", "rr-race",
+                 "rr-violet-light")
+      for bg in ("rr-ink-950", "rr-ink-900", "rr-ink-800")],
+    ("rr-danger-on-ink", "rr-danger-tint-on-ink", 4.5, "error summary, dark"),
+    ("rr-warning-on-ink", "rr-warning-tint-on-ink", 4.5, "changed dates, dark"),
+    ("rr-success-on-ink", "rr-success-tint-on-ink", 4.5, "success notes, dark"),
+    ("rr-white", "rr-danger", 4.5, "danger button"),
+    ("rr-ink-900", "rr-danger-on-ink", 4.5, "danger button, dark"),
+    ("rr-ink-950", "rr-violet-light", 4.5, "pressed filter, dark"),
+    ("rr-ink-950", "rr-cyan", 4.5, "bracket: a winner's score"),
+    ("rr-violet-light", "rr-ink-800", 3.0, "focus ring, dark"),
 ]
+
+# Text on a tint (an alpha colour) over its ground: (text, tint, ground, where)
+TINTED = [
+    ("rr-violet-deep", "rr-violet-tint", "rr-paper-100", "the manager's current section"),
+    ("rr-text-strong", "rr-violet-tint", "rr-white", "a note in the manager"),
+    ("rr-text-strong", "rr-cyan-tint", "rr-white", "bracket: the next race, a lit path"),
+    ("rr-text-muted", "rr-cyan-tint", "rr-white", "bracket: a finished race beside the next"),
+    ("rr-violet-light", "rr-violet-tint-on-ink", "rr-ink-950", "the manager's current section, dark"),
+    ("rr-text-on-ink", "rr-violet-tint-on-ink", "rr-ink-900", "a note in the manager, dark"),
+]
+
+
+@pytest.mark.parametrize("text, tint, ground, where", TINTED, ids=[f"{p[0]}/{p[1]}" for p in TINTED])
+def test_contrast_on_tints(text, tint, ground, where):
+    ratio = contrast(t(text), over(t(tint), t(ground)))
+    assert ratio >= 4.5, f"{text} on {tint} over {ground} ({where}): {ratio:.2f}"
+
+
+@pytest.mark.parametrize("line, ground", [("rr-line-control", "rr-white"), ("rr-line-control", "rr-paper-50"),
+                                          ("rr-line-on-ink-strong", "rr-ink-800"),
+                                          ("rr-line-on-ink-strong", "rr-ink-900")])
+def test_form_controls_are_outlined_at_three_to_one(line, ground):
+    assert contrast(over(t(line), t(ground)), t(ground)) >= 3.0
 
 
 @pytest.mark.parametrize("text, ground, minimum, where", PAIRS, ids=[f"{p[0]}/{p[1]}" for p in PAIRS])
@@ -104,11 +146,12 @@ def test_hero_text_meets_aa_over_any_photo(text):
 def test_scrim_under_hero_text_is_at_least_the_strong_one():
     css = (ctx_mod.STATIC_DIR / "assets" / "css" / "site.css").read_text(encoding="utf-8")
     hero = re.search(r"\.hero::before\s*\{(.*?)\}", css, re.S).group(1)
-    # Solid ink at the left edge, then the strong scrim to past the end of the text column
-    # (46rem wide, in the centred container), however wide the window
+    # Solid ink at the left edge, the strong scrim to past the end of the text column
+    # (40rem wide, in the centred container) however wide the window, then lighter
     assert "var(--rr-ink-950) 0%" in hero
-    assert "var(--rr-scrim-strong) max(calc(var(--gutter) + 48rem), calc(50% + 12rem))" in hero
-    assert re.search(r"\.hero__inner\s*\{[^}]*grid-template-columns: minmax\(0, 46rem\)", css)
+    assert "var(--rr-scrim-strong) var(--hero-text-edge)" in hero
+    assert "--hero-text-edge: max(calc(var(--gutter) + 42rem), calc(50% + 6rem));" in css
+    assert re.search(r"\.hero__inner\s*\{[^}]*grid-template-columns: minmax\(0, 40rem\)", css)
     assert TOKENS["rr-container-content"] == "72rem"
     narrow = re.search(r"@media \(max-width: 63\.99rem\)\s*\{\s*\.hero::before\s*\{(.*?)\}", css, re.S).group(1)
     assert "linear-gradient(var(--rr-scrim-strong), var(--rr-scrim-strong))" in narrow

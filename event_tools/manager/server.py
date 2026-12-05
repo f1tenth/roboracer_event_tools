@@ -31,8 +31,10 @@ Access control
   whose Origin header is present must come from `http://127.0.0.1:<port>` or
   `http://localhost:<port>`. Otherwise: 403. No token: 401. Wrong token: 403.
 * Served without the token are only the UI's own files: `/` (index.html), `/ui/*` (the
-  files in manager/ui/) and `/static/<section id>/*` (toolkit files a section declares
-  with STATIC_DIR, see sections/README.md).
+  files in manager/ui/), `/brand/*` (the brand layer's stylesheets, fonts and logos, from
+  event_tools/brand; `/favicon.ico` and `/ui/icon.svg` are its favicon) and
+  `/static/<section id>/*` (toolkit files a section declares with STATIC_DIR, see
+  sections/README.md).
 * Every answer has `Cache-Control: no-store`, `nosniff`, `Referrer-Policy: no-referrer`
   and `Cross-Origin-Resource-Policy: same-origin`. API answers are sandboxed and never
   render as documents (api.secure). The UI page's Content-Security-Policy allows this
@@ -57,6 +59,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .. import brand
 from ..event.load import BRACKET_FILE, EVENT_FILE, EventError
 from . import files
 from .api import Api, Request, Response, error_response
@@ -67,6 +70,7 @@ from .registry import UI_DIR, Section, claim_settings, discover
 TOKEN_HEADER = "X-Event-Tools-Token"
 UI_TYPES = (".html", ".css", ".js", ".svg", ".png", ".ico", ".json", ".woff2")
 STATIC_TYPES = UI_TYPES + (".jpg", ".jpeg", ".gif", ".webp", ".woff", ".ttf", ".map")
+BRAND_TYPES = (".css", ".woff2", ".svg", ".ico")   # of event_tools/brand: no code, no text
 LAUNCH_TTL = 120.0                 # seconds a launch code is valid
 MAX_JSON_BYTES = 1024 * 1024       # bodies of the routes that take JSON
 DRAIN_SMALL = 64 * 1024            # an unread body up to this size is read away, so the
@@ -378,7 +382,11 @@ class ManagerHandler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             return self._ui_file("index.html")
         if path == "/favicon.ico":
-            return self._ui_file("icon.svg")
+            return self._file_in(brand.LOGO_DIR, brand.LOGOS["favicon-ico"], BRAND_TYPES)
+        if path == "/ui/icon.svg":   # the manager's icon is the brand's favicon
+            return self._file_in(brand.LOGO_DIR, brand.LOGOS["favicon"], BRAND_TYPES)
+        if path.startswith("/brand/"):
+            return self._file_in(brand.BRAND_DIR, path[len("/brand/"):], BRAND_TYPES)
         if path.startswith("/ui/"):
             return self._ui_file(path[len("/ui/"):])
         if path.startswith("/static/"):

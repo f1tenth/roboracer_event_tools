@@ -142,8 +142,8 @@ def test_sim_racing_on(example_event):
     assert ctx["home"]["sim"]["edition"] == "6th"
     assert ctx["registration"]["sim"]["registration_url"]
     html = pages(example_event)
-    assert "6th Roboracer Sim Racing League" in html["index.html"]
-    assert "To register in the 6th Roboracer Sim Racing League" in html["registration.html"]
+    assert "6th RoboRacer Sim Racing League" in html["index.html"]
+    assert "To register in the 6th RoboRacer Sim Racing League" in html["registration.html"]
     assert "This simulator will be used for the" in html["roboracer_resources.html"]
 
 
@@ -244,9 +244,10 @@ def test_conference_logo(example_event, set_setting):
     assert context(example_event)["home"]["logo"] == {"src": "images/IROS.png",
                                                       "url": "https://2026.ieee-iros.org"}
     s = page_soup(example_event, "index.html")
-    # Over the hero photo, and in the introduction where the old site had it
-    assert [a["href"] for a in s.select("a.logo-plate")] == ["https://2026.ieee-iros.org"] * 2
-    assert [img["src"] for img in s.select("a.logo-plate img")] == ["images/IROS.png"] * 2
+    # Over the hero photo only (tests/reference/compare.py, intended difference 8)
+    assert [a["href"] for a in s.select("a.logo-plate")] == ["https://2026.ieee-iros.org"]
+    assert [img["src"] for img in s.select("section.hero a.logo-plate img")] == ["images/IROS.png"]
+    assert s.select('[data-compare="content"] img[src="images/IROS.png"]') == []
     set_setting(example_event.settings, "event.conference_logo", "")
     assert context(example_event)["home"]["logo"] is None
     assert "logo-plate" not in pages(example_event)["index.html"]
@@ -284,7 +285,7 @@ def test_contact_email_in_the_footer(example_event, set_setting):
     assert email is not None and email.get_text() == "Email" and email.find("svg") is not None
     set_setting(example_event.settings, "event.contact_email", "")
     labels = [a.get_text() for a in page_soup(example_event, "faq.html").select(".site-footer__social a")]
-    assert labels == ["X (Twitter)", "Roboracer website", "Slack", "GitHub"]
+    assert labels == ["X (Twitter)", "RoboRacer website", "Slack", "GitHub"]
 
 
 def test_navigation_lists_the_eight_pages_and_marks_the_current_one(example_event):
@@ -377,10 +378,10 @@ def test_schedule_uses_team_names(tmp_path):
 def test_page_titles(example_event):
     html = pages(example_event)
     titles = {name: BeautifulSoup(text, "html.parser").title.get_text() for name, text in html.items()}
-    assert titles["index.html"] == "Roboracer IROS 2026"
-    assert titles["faq.html"] == "Roboracer IROS 2026 | FAQ"
-    assert titles["timeline.html"] == "Roboracer IROS 2026 | Timeline"
-    assert titles["multi_car_sim.html"] == "Roboracer IROS 2026 | Multi-Car Simulation"
+    assert titles["index.html"] == "RoboRacer IROS 2026"
+    assert titles["faq.html"] == "RoboRacer IROS 2026 | FAQ"
+    assert titles["timeline.html"] == "RoboRacer IROS 2026 | Timeline"
+    assert titles["multi_car_sim.html"] == "RoboRacer IROS 2026 | Multi-Car Simulation"
 
 
 def test_shift_headings():

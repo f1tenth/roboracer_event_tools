@@ -18,9 +18,9 @@
 
 <head>
 	<meta charset="utf-8" />
-	<title>{% block title %}Roboracer {{ site.conference }} | {{ page.short_title }}{% endblock %}</title>
+	<title>{% block title %}RoboRacer {{ site.conference }} | {{ page.short_title }}{% endblock %}</title>
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<meta name="description" content="{{ site.race_number }} Roboracer Autonomous Racing Competition at {{ site.conference }}{% if site.venue.location %}, {{ site.venue.location }}{% endif %}." />
+	<meta name="description" content="{{ site.race_number }} RoboRacer Autonomous Racing Competition at {{ site.conference }}{% if site.venue.location %}, {{ site.venue.location }}{% endif %}." />
 	<meta name="theme-color" content="{{ site.theme_color }}" />
 	<link rel="icon" href="{{ site.assets.favicon_ico }}" sizes="32x32" />
 	<link rel="icon" href="{{ site.assets.favicon_svg }}" type="image/svg+xml" />
@@ -41,7 +41,7 @@
 	<header class="site-bar">
 		<div class="site-bar__inner">
 			<a class="site-brand" href="index.html">
-				<img class="site-brand__wordmark" src="{{ site.assets.wordmark }}" alt="Roboracer" width="151" height="26" />
+				<img class="site-brand__wordmark" src="{{ site.assets.wordmark }}" alt="RoboRacer" width="151" height="26" />
 				<span class="site-brand__event">{{ site.conference }}</span>
 			</a>
 			<button class="site-menu-button" type="button" aria-expanded="false" aria-controls="site-nav">
@@ -99,8 +99,8 @@
 	<footer class="site-footer">
 		<div class="container site-footer__grid">
 			<div class="site-footer__about">
-				<a class="site-footer__brand" href="index.html"><img src="{{ site.assets.wordmark }}" alt="Roboracer" width="151" height="26" /></a>
-				<p class="site-footer__event">{{ site.race_number }} Roboracer Autonomous Racing Competition at {{ site.conference }}</p>
+				<a class="site-footer__brand" href="index.html"><img src="{{ site.assets.wordmark }}" alt="RoboRacer" width="151" height="26" /></a>
+				<p class="site-footer__event">{{ site.race_number }} RoboRacer Autonomous Racing Competition at {{ site.conference }}</p>
 				<p class="site-footer__meta">{{ site.conference_dates }}{% if site.venue.location %} · {{ site.venue.location }}{% endif %}</p>
 			</div>
 			<nav class="site-footer__col" aria-label="Pages of the event">

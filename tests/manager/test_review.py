@@ -119,12 +119,19 @@ ATTACK = """<!doctype html><html><head><meta charset="utf-8"><title>Preview</tit
 """
 
 
-def test_preview_scripts_cannot_reach_the_api(client, example_copy, chrome, beacon, hashes):
+def test_preview_scripts_cannot_reach_the_api(client, example_copy, browser, beacon, hashes):
     plant_site(example_copy, ATTACK % {"api": f"http://127.0.0.1:{client.port}", "beacon": beacon.url})
     (example_copy / "private").mkdir()
     (example_copy / "private" / "certification.json").write_text('{"teams": []}\n')
     before = hashes(example_copy)
-    dom = chrome(f"{client.server.url}#site")
+    # A tab driven in real time: the planted script reports to the beacon last, after all
+    # its attempts. (Under --dump-dom's virtual time Chrome can stop before the sandboxed
+    # frame's script has reported, which made this test depend on timing.)
+    browser.goto(f"{client.server.url}#site")
+    deadline = time.time() + 20
+    while not beacon.hits and time.time() < deadline:
+        time.sleep(0.05)
+    dom = browser.eval("document.documentElement.outerHTML")
     assert beacon.hits, "the planted script did not run, so the test would prove nothing"
     report = unquote(beacon.hits[-1])
     assert client.token not in report

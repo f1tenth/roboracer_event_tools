@@ -254,7 +254,7 @@ def test_placeholders_in_page_titles(tmp_path):
     out = tmp_path / "out"
     report = build(folder, out)
     soup = BeautifulSoup((out / "travel.html").read_text(encoding="utf-8"), "html.parser")
-    assert soup.title.get_text() == "Roboracer CONF 2027 | 2027 travel"
+    assert soup.title.get_text() == "RoboRacer CONF 2027 | 2027 travel"
     assert soup.select_one("header.page-head h2").get_text() == "Travel to CONF 2027"
     assert any("pages/odd.md" in w and "{{ nope }}" in w for w in report.warnings)
     assert "The {{ nope }} page" in (out / "odd.html").read_text(encoding="utf-8")
