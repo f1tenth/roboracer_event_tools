@@ -368,13 +368,14 @@ BRACKET_KEYS = {
     "results_source": ("object", "`csv_url` (the published results sheet as CSV), "
                                  "`refresh_seconds` (15 to 3600), `frozen` (results are final "
                                  "and stored below), `sheet_names` (optional: team name as "
-                                 "written in the sheet -> team id)."),
+                                 "written in the sheet -> team id), `sheet_code` (optional: the "
+                                 "structure code those names belong to, 8 hex digits)."),
     "results": ("object", "Race id -> list of heats, each a list of team ids in finishing "
                           "order."),
 }
 BRACKET_FORMAT_KEYS = ("cars", "uneven", "lfHeats", "gfHeats", "points")
 BRACKET_TIMING_KEYS = ("date", "start", "raceMin", "heatMin", "clock", "breaks")
-BRACKET_SOURCE_KEYS = ("csv_url", "refresh_seconds", "frozen", "sheet_names")
+BRACKET_SOURCE_KEYS = ("csv_url", "refresh_seconds", "frozen", "sheet_names", "sheet_code")
 REFRESH_SECONDS_RANGE = (15, 3600)
 
 GALLERY_KEYS = {

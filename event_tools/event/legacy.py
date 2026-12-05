@@ -335,6 +335,16 @@ def _copy_tree(src: Path, dst: Path) -> None:
                     ignore=shutil.ignore_patterns("__pycache__", ".DS_Store", "*.pyc"))
 
 
+def _private_dir(target: Path) -> None:
+    """private/ holds names and email addresses: readable by its owner only."""
+    d = target / "private"
+    d.mkdir(mode=0o700, exist_ok=True)
+    try:
+        d.chmod(0o700)
+    except OSError:  # a system without POSIX modes
+        pass
+
+
 def convert(source, target_dir) -> list[str]:
     """Convert an old event folder (or its event_config.json) into target_dir.
 
@@ -444,14 +454,14 @@ def convert(source, target_dir) -> list[str]:
                 continue
             src = Path(rel) if Path(rel).is_absolute() else old_dir / rel
             if src.is_file():
-                (target / "private").mkdir(exist_ok=True)
+                _private_dir(target)
                 shutil.copyfile(src, target / "private" / src.name)
                 copied_csvs.add(src.resolve())
                 paths[form] = f"private/{src.name}"
                 absolute[form] = str(target / "private" / src.name)
             else:
                 notes.append(f"certification: the {form} export {rel} was not found")
-        (target / "private").mkdir(exist_ok=True)
+        _private_dir(target)
         (target / PRIVATE_FILE).write_text(dump_json(certc), encoding="utf-8", newline="\n")
         try:
             teams = cert.teams_from_config({**certc, "csv_paths": {**paths, **absolute}})
@@ -462,11 +472,11 @@ def convert(source, target_dir) -> list[str]:
         if not p.is_file() or p.name.startswith("."):
             continue
         if p.suffix.lower() == ".csv" and p.resolve() not in copied_csvs:
-            (target / "private").mkdir(exist_ok=True)
+            _private_dir(target)
             shutil.copyfile(p, target / "private" / p.name)
             notes.append(f"{p.name}: copied to private/")
         elif p.suffix.lower() == ".eml":
-            (target / "private" / "emails").mkdir(parents=True, exist_ok=True)
+            _private_dir(target); (target / "private" / "emails").mkdir(mode=0o700, exist_ok=True)
             shutil.copyfile(p, target / "private" / "emails" / p.name)
         elif p.suffix.lower() not in (".md", ".csv", ".json", ".yml", ".eml") and p.name != "event_config.json":
             notes.append(f"{p.name}: not copied")

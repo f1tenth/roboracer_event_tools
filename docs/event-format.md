@@ -260,7 +260,7 @@ Optional. When present, the Results page shows the bracket and the standings, an
 | `structure` | text or null | Bracket structure in text form, or `null` to generate it. |
 | `order` | list of text or null | Running order of the race ids, or `null` for the default. |
 | `timing` | object | `date`, `start` (`HH:MM`), `raceMin`, `heatMin`, `clock` (`12` or `24`), `breaks` (list of `after`, `min`, `label`). |
-| `results_source` | object | `csv_url` (the published results sheet as CSV), `refresh_seconds` (15 to 3600), `frozen` (results are final and stored below), `sheet_names` (optional: team name as written in the sheet -> team id). |
+| `results_source` | object | `csv_url` (the published results sheet as CSV), `refresh_seconds` (15 to 3600), `frozen` (results are final and stored below), `sheet_names` (optional: team name as written in the sheet -> team id), `sheet_code` (optional: the structure code those names belong to, 8 hex digits). |
 | `results` | object | Race id -> list of heats, each a list of team ids in finishing order. |
 
 ## `gallery.json`

@@ -472,6 +472,8 @@ def sheet_xlsx(req):
             path = write_sheet(event.dir, Path(tmp) / DEFAULT_FILE)
         except StructureError as e:
             raise ApiError(400, f"no results sheet: {e.errors[0]}") from None
+        except ValueError as e:  # e.g. a name that would stand for two teams in the sheet
+            raise ApiError(409, f"no results sheet: {e}") from None
         data = path.read_bytes()
     return {"name": DEFAULT_FILE, "data": base64.b64encode(data).decode("ascii"),
             "bytes": len(data), "state": _state(req.event())}
