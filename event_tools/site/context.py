@@ -413,6 +413,10 @@ def schedule_context(event: Event, warnings: list[str]) -> dict:
             rows = sched.load_schedule_csv(csv_path)
         except (OSError, UnicodeDecodeError, ValueError) as e:
             warnings.append(f"schedule.csv: cannot read ({e}); the schedule is left out")
+        # Dates are never guessed: an ambiguous or unreadable one is shown as written,
+        # and reported here as the Schedule section and `event-tools check` report it.
+        for problem in sched.date_problems(rows, event.settings):
+            _warn(warnings, f"schedule.csv: {problem['message']}")
 
     date_order: list[str] = []
     labels: dict[str, list[str]] = {}

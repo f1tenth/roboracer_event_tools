@@ -25,6 +25,7 @@ apart from these intended differences (PLAN.md, "Site builder"):
    compared without regard to case; heading anchors and addresses still exactly.
 8. On the home page the conference logo moved from below the race description into
    the hero, which is outside the compared content.
+9. Corrections of typos in the toolkit's own text, listed in CORRECTIONS.
 
 What is compared, page by page: the title, the visible words, the headings (level,
 anchor id, text) and the links and media addresses, in document order.
@@ -76,6 +77,10 @@ MOVED = (
 # The composed banner (photo with logos baked in) is replaced by a plain hero photo,
 # images/banner.jpg or .png, with the logos as page elements (PLAN.md, addendum A2).
 DROPPED = {"images/banner.png"}
+# Typos in the old site's own text, corrected in the toolkit: page -> [(old words, new words)].
+CORRECTIONS = {
+    "registration.html": [("build an roboracer car", "build a roboracer car")],
+}
 
 
 @dataclass
@@ -218,7 +223,10 @@ def compare_page(built: Path, reference: Path, limit: int = 8) -> PageResult:
         result.problems.append(f"title: reference {ref_title!r}, built {new_title!r}")
 
     ref, new = content_regions(ref, new)
-    ref_words = [w.casefold() for w in visible_words(ref)]
+    ref_text = " ".join(w.casefold() for w in visible_words(ref))
+    for old_words, new_words in CORRECTIONS.get(reference.name, ()):
+        ref_text = ref_text.replace(old_words, new_words)
+    ref_words = ref_text.split(" ")
     new_words = [w.casefold() for w in visible_words(new)]
     result.words = len(ref_words)
     result.problems += sequence_problems("words", ref_words, new_words, limit)
