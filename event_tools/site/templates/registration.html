@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% macro button(label, url) %}{% if url %}<a href="{{ url }}" class="button">{{ label }}</a>{% else %}<a class="button" style="pointer-events: none; opacity: 0.5;">{{ label }}</a>{% endif %}{% endmacro %}
+
+{% block content %}
+				<p>This competition is open for everyone of all levels, everyone is welcome to participate in this
+				competition.
+				A team can consist of multiple teammates. Teams with only one person are also allowed.
+				Teams that take part in the in-person competition need to provide and build an Roboracer car by
+				themselves.
+{% if registration.sim %}
+				To register in the {{ registration.sim.edition ~ " " if registration.sim.edition }}Roboracer Sim Racing League, please refer to the {% if registration.sim.registration_url %}<a href="{{ registration.sim.registration_url }}">Sim
+				Racing Registration page</a>{% else %}Sim Racing Registration page{% endif %}.
+{% endif %}
+				<br />
+				The following Google form is only for preliminary registration and for orientation and information
+				sessions. Registration to {{ site.conference }} is expected for all competitors.
+{% if registration.fee_note %}
+				{{ registration.fee_note | markdown_inline }}
+{% endif %}
+				</p>
+
+				<center class="actions">
+{% if registration.form_link %}
+					<a href="{{ registration.form_link }}" class="button">Registration Open</a>
+{% else %}
+					<a class="button" style="pointer-events: none; opacity: 0.5;">Registration Closed</a>
+{% endif %}
+				</center>
+
+				<p><br />
+				<br /></p>
+
+				<h3 id="video-and-hardware-list">Video Demonstration and Hardware List</h3>
+
+				<p>
+				A registration becomes final once the team has also submitted a video demonstration and a hardware list (see the
+				{% if registration.has_competition_rules %}<a href="competition_rules.html#competition-registration">Competition Rules</a>{% else %}Competition Rules{% endif %}). Both are due when
+				registration closes; see the <a href="timeline.html">Timeline</a> for the date.
+				</p>
+
+				<center class="actions">
+					{{ button("Submit Video", registration.video_link) }}
+					{{ button("Submit Hardware List", registration.hardware_list_link) }}
+				</center>
+
+				<p><br />
+				<br /></p>
+
+				<h3 id="accomodation">Accomodation</h3>
+
+				<p>
+				Registration of accommodation needs to be organized and paid for individually by the participants.
+				</p>
+
+{# Switched off, the section stays in the page but hidden, as the old site had it. #}
+				<div class="participants"{% if not registration.show_participants %} style="display:none;"{% endif %}>
+				<hr />
+				<h3 id="participants">Participants</h3>
+				<p>
+				If you have registered for participation but the list below is not updated, please contact us at
+				<a href="mailto:{{ site.contact_email }}"><span class="label">{{ site.contact_email }}</span></a>. <br />
+				Register the modified information under the same team name, and we will update it accordingly.
+				</p>
+				<table>
+					<thead>
+						<tr>
+							<th style="text-align: left">TEAM NAME</th>
+							<th style="text-align: left">AFFILIATION</th>
+							<th style="text-align: left">TEAM MEMBERS</th>
+						</tr>
+					</thead>
+					<tbody>
+{% if registration.show_participants %}
+{% for team in registration.participants %}
+						<tr>
+							<td style="text-align: left">{{ team.name }}</td>
+							<td style="text-align: left">{{ team.affiliation }}</td>
+							<td style="text-align: left">{{ team.members }}</td>
+						</tr>
+{% endfor %}
+{% endif %}
+					</tbody>
+				</table>
+				</div>
+
+				<p><br /></p>
+{% endblock %}

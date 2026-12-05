@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+				<p>This is a tentative schedule and may be updated on-site. All times are local.</p>
+
+{% if schedule.markdown %}
+{# The schedule tables are Markdown made by event_tools.schedule (the one page that
+   goes through Markdown generated in Python; see context.schedule_context). #}
+{{ schedule.markdown | markdown }}
+{% else %}
+				<p style="color: #888; font-style: italic;">The schedule will be posted here.</p>
+{% endif %}
+{% endblock %}

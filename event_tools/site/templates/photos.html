@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block head %}
+	<link rel="stylesheet" href="assets/css/gallery.css" />
+{% endblock %}
+
+{% block content %}
+				<div class="rr-gallery">
+{% if gallery.has_items %}
+
+					<p class="rr-gallery-intro">
+					{{ gallery.intro }}
+					Click any photo or video to view it. Every item can be downloaded in its original, full quality.
+					</p>
+{% if gallery.zip %}
+					<p class="rr-gallery-actions">
+					<a href="{{ gallery.zip.url }}" class="button icon solid fa-download" download="{{ gallery.zip.file }}">All photos (.zip, {{ gallery.zip.size_mb }} MB)</a>
+					</p>
+{% endif %}
+{% if gallery.videos %}
+
+					<h3 id="videos">Videos</h3>
+
+					<div class="rr-gallery-grid is-videos">
+{% for v in gallery.videos %}
+						<figure class="rr-gallery-item">
+							<a class="rr-gallery-open" href="{{ v.url }}"
+							   data-type="video" data-full="{{ v.url }}" data-download="{{ v.url }}"
+							   data-poster="{{ v.poster }}" data-name="{{ v.file }}" data-size="{{ v.size_mb }} MB"
+							   aria-label="Play video {{ v.index }} ({{ v.duration }})">
+								<video muted loop playsinline autoplay preload="metadata" poster="{{ v.poster }}" aria-hidden="true" tabindex="-1">
+									<source src="{{ v.preview }}" type="video/mp4" />
+								</video>
+							</a>
+							<span class="rr-gallery-badge">&#9654; {{ v.duration }}</span>
+							<a class="rr-gallery-dl icon solid fa-download" href="{{ v.url }}" download="{{ v.file }}"
+							   title="Download original video ({{ v.size_mb }} MB)"><span class="label">Download {{ v.file }}</span></a>
+						</figure>
+{% endfor %}
+					</div>
+{% endif %}
+{% if gallery.photos %}
+
+					<h3 id="photos">Photos</h3>
+
+					<div class="rr-gallery-grid">
+{% for p in gallery.photos %}
+						<figure class="rr-gallery-item">
+							<a class="rr-gallery-open" href="{{ p.view }}"
+							   data-type="photo" data-full="{{ p.view }}" data-download="{{ p.original }}"
+							   data-name="{{ p.file }}" data-size="{{ p.size_mb }} MB" data-alt="{{ gallery.alt }}, photo {{ p.index }}">
+								<img src="{{ p.thumb }}" alt="{{ gallery.alt }}, photo {{ p.index }}"
+								     loading="lazy" decoding="async" width="{{ p.w }}" height="{{ p.h }}" />
+							</a>
+							<a class="rr-gallery-dl icon solid fa-download" href="{{ p.original }}" download="{{ p.file }}"
+							   title="Download original ({{ p.size_mb }} MB)"><span class="label">Download {{ p.file }}</span></a>
+						</figure>
+{% endfor %}
+					</div>
+{% endif %}
+{% if gallery.credit %}
+
+					<p class="rr-gallery-credit">
+					{{ gallery.credit }}
+					</p>
+{% endif %}
+{% else %}
+					<p>Photos and videos will be posted here after the event.</p>
+{% endif %}
+				</div>
+{% endblock %}
+
+{% block scripts %}
+	<script src="assets/js/gallery.js" defer></script>
+{% endblock %}

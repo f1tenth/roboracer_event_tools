@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+				<header class="post">
+					<center>
+						<h2>Roboracer {{ site.conference }} Race Resources</h2>
+					</center>
+				</header>
+
+				<p>All necessary information about the race e.g. rules, scoring system,
+				simulation environments and track data will be displayed here.</p>
+
+				<ul>
+					<li><a href="rules.html">Rules</a></li>
+{% for p in resources.pages %}
+					<li><a href="{{ p.href }}">{{ p.label }}</a></li>
+{% endfor %}
+{% for link in resources.orientation %}
+					<li><a href="{{ link.url }}">{{ link.text }}</a></li>
+{% endfor %}
+{% if resources.extra_is_list %}
+{{ resources.extra | markdown_items }}
+{% endif %}
+				</ul>
+{% if resources.extra and not resources.extra_is_list %}
+{{ resources.extra | markdown }}
+{% endif %}
+{% endblock %}
