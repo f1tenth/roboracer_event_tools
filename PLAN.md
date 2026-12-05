@@ -475,3 +475,68 @@ Run from `roboracer_event_tools/` unless noted.
 - Entering results from the public page.
 - The race schedule read live from a sheet.
 - Replacing pandas in the certification code.
+
+---
+
+# Addenda (decisions made after approval)
+
+## A1. Small changes made while dispatching
+
+- `pyyaml` is a dependency; only the converter uses it (old `gallery.yml`).
+- `bracket.json` has an optional `scores` map (team id to the qualifying score shown
+  beside a seed).
+- **The bracket structure is stored.** `bracket.json` holds `structure` as the engine's
+  text form. Python parses it (for the results sheet) and never generates it; the
+  engine's generator proposes a structure in the browser during setup.
+- On the Results page the "Final Standings" heading and the intro text are static;
+  only the table and the bracket are drawn in the browser.
+- Build and preview belong to the manager core (WP4).
+
+## A2. Branding: full restyle in roboracer.ai's design language (user's ruling)
+
+The event site, the bracket and the Event Manager use Roboracer's colours, fonts and
+logo, taken from https://roboracer.ai/. The event site is restyled completely: the
+HTML5 UP "Massively" theme, its scripts and its credit are removed. Pages, content and
+addresses stay exactly as they are.
+
+**Tokens** (from roboracer.ai's stylesheet; these are the source of truth)
+
+| Group | Values |
+|---|---|
+| Paper (ground) | `#fbfbfd`, `#f3f4f8`, `#e6e8f0` |
+| Ink (dark surfaces) | `#07070d`, `#0e0f1a`, `#171a2b`, `#242841` |
+| Text | strong `#0b0c14`, body `#3b3f55`, muted `#62677f`; on ink `#f5f5fa`, muted on ink `#a8acc4` |
+| Accents | violet `#7c3aed` (primary buttons), deep violet `#6d28d9`, cyan `#00d1da`, magenta `#d946ef`, bright magenta `#e879f9`, deep magenta `#a21caf`, race amber `#f59e0b` |
+| Gradient | `linear-gradient(90deg, #00d1da, #fb00ff, #6d28d9)`; the logo mark runs `#00d1da` to `#fc00ff` |
+| Fonts | display: Space Grotesk (500, 600); text: Manrope (400, 600, 700); figures and small labels: JetBrains Mono (400, 600) |
+| Type | display sizes with tight tracking (`-0.03em` to `-0.015em`) and line height near 1; body `1rem/1.6`; eyebrow `0.75rem`, tracking `0.14em`, mono, upper case |
+| Shape | radius `0.25rem` for buttons and cards, `0.375rem` for media, pill `999px` |
+| Shadow | card `0 1px 2px #0b0c140f, 0 4px 12px #0b0c140f`; nav `0 2px 8px #0b0c1414` |
+| Motion | fast `.18s`, base `.42s`; ease `cubic-bezier(.16,1,.3,1)`; honour reduced motion |
+
+**One shared brand layer**: `event_tools/brand/` holds `tokens.css` (the values above
+as CSS custom properties), the fonts as `.woff2` files with their licences (all three
+are under the SIL Open Font License), and the logo (wordmark for dark and light
+grounds, the square mark, the favicon). The site, the bracket and the Event Manager
+all take colours, fonts and logo from there and define none of their own.
+
+**Rules**
+
+- No page fetches a font or any other asset from another host. Everything is bundled,
+  so the site and the manager look right with no network.
+- The site's layout follows roboracer.ai: an ink top bar with the wordmark, the event
+  label and the page links; on the home page a dark hero (the event's photo under an
+  ink overlay, eyebrow line, display heading); content on paper; an ink footer.
+- **Logos are page elements, not baked into a picture.** The hero background is the
+  event's `images/banner.png`, a plain photo, and the conference logo is shown as an
+  image. The banner composer is therefore dropped: the `event-tools banner` command,
+  `event.banner_logo_scale` and the manager's banner section are removed, and the
+  starter ships the base photo.
+- Text contrast meets WCAG AA; focus is visible; layouts work from phone width up.
+- The reference comparison now covers the main content of each page. Navigation,
+  hero and footer are new by design and are checked by screenshot instead.
+
+**Work package WP-B (branding)** owns `event_tools/brand/`, the site's stylesheets,
+scripts and templates, the bracket's stylesheet, the manager's shared stylesheet, and
+the removal of the banner command, field and stub. It runs after WP2, WP3 and WP4 are
+accepted. WP6 no longer includes the banner.

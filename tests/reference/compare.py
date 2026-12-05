@@ -14,6 +14,10 @@ apart from these intended differences (PLAN.md, "Site builder"):
 3. The home page's navigation and footer come from the shared layout.
 4. List items with nested lists gain a paragraph wrapper.
 5. Character escaping may be spelled differently.
+6. Navigation, home-page hero and footer follow roboracer.ai's design (PLAN.md,
+   addendum A2). A built page marks its main content with `data-compare="content"`
+   (one element or several); only that is compared, against the reference page's
+   `#main` without its copyright line. A page with no such mark is compared whole.
 
 What is compared, page by page: the title, the visible words, the headings (level,
 anchor id, text) and the links and media addresses, in document order.
@@ -89,6 +93,23 @@ def strip_reference(soup: BeautifulSoup, page: str) -> None:
 def strip_built(soup: BeautifulSoup) -> None:
     for el in soup.select('[data-compare="skip"]'):
         el.decompose()
+
+
+def content_regions(ref: BeautifulSoup, new: BeautifulSoup) -> tuple[BeautifulSoup, BeautifulSoup]:
+    """Narrow both pages to their main content when the built page marks it."""
+    marked = [el for el in new.select('[data-compare="content"]')
+              if not el.find_parent(attrs={"data-compare": "content"})]
+    if not marked:
+        return ref, new
+    main = ref.select_one("#main")
+    if main is None:
+        return ref, new
+    for el in main.select("#copyright"):
+        el.decompose()
+    built = BeautifulSoup("", "html.parser")
+    for el in marked:
+        built.append(el.extract())
+    return BeautifulSoup(str(main), "html.parser"), built
 
 
 def visible_words(soup: BeautifulSoup) -> list[str]:
@@ -182,6 +203,7 @@ def compare_page(built: Path, reference: Path, limit: int = 8) -> PageResult:
     if ref_title != new_title:
         result.problems.append(f"title: reference {ref_title!r}, built {new_title!r}")
 
+    ref, new = content_regions(ref, new)
     ref_words, new_words = visible_words(ref), visible_words(new)
     result.words = len(ref_words)
     result.problems += sequence_problems("words", ref_words, new_words, limit)
