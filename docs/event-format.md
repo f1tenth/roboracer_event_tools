@@ -44,7 +44,7 @@ The conference that hosts the race, its venue, and how to reach the organizers.
 | `event.conference_dates` | text | `"Month Day - Day"` | **Conference dates.** As shown on the home page, without the year, e.g. September 27th - 30th. |
 | `event.conference_url` | url | (empty) | **Conference website.** |
 | `event.conference_logo` | path | (empty) | **Conference logo.** Shown on the home page and composed into the banner, e.g. `images/IROS.png`. |
-| `event.banner_logo_scale` | float | `1.0` | **Banner logo scale.** Height of the conference logo on the banner, relative to the Roboracer icon (1.0 = same height). |
+| `event.banner_logo_scale` | float | `1.0` | **Banner logo scale.** Height of the conference logo on the banner, relative to the Roboracer icon (1.0 = same height). At most 10. |
 | `event.venue_name` | text | `"Venue Name"` | **Venue.** |
 | `event.location` | text | `"City, Country"` | **Location.** City and country of the venue. |
 | `event.venue_url` | url | (empty) | **Venue website.** |
@@ -75,13 +75,13 @@ The race day and how many days before it every other date falls. The timeline sh
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `dates.race_day` | date | (empty) | **Race day.** The day of the head-to-head race. Every other date is computed from it. |
-| `dates.offsets.qualification` | int | `-1` | **Qualification.** Days relative to the race day (negative = before). |
-| `dates.offsets.team_training` | int | `-2` | **Team training.** Days relative to the race day (negative = before). |
-| `dates.offsets.track_setup` | int | `-3` | **Track setup.** Days relative to the race day (negative = before). |
-| `dates.offsets.orientation_2` | int | `-38` | **Orientation 2.** Days relative to the race day (negative = before). |
-| `dates.offsets.registration_closes` | int | `-40` | **Registration closes.** Days relative to the race day (negative = before). |
-| `dates.offsets.orientation_1` | int | `-66` | **Orientation 1.** Days relative to the race day (negative = before). |
-| `dates.offsets.registration_open` | int | `-113` | **Registration opens.** Days relative to the race day (negative = before). |
+| `dates.offsets.qualification` | int | `-1` | **Qualification.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.team_training` | int | `-2` | **Team training.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.track_setup` | int | `-3` | **Track setup.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.orientation_2` | int | `-38` | **Orientation 2.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.registration_closes` | int | `-40` | **Registration closes.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.orientation_1` | int | `-66` | **Orientation 1.** Days relative to the race day (negative = before). From -3650 to 3650. |
+| `dates.offsets.registration_open` | int | `-113` | **Registration opens.** Days relative to the race day (negative = before). From -3650 to 3650. |
 
 ### `competition_days`: Competition days
 
@@ -199,7 +199,7 @@ Settings of the Schedule page. The timetable itself is `schedule.csv`.
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `schedule.timezone_label` | text | `"ET"` | **Time zone label.** Shown in the time column headings. |
-| `schedule.group_size` | int | `4` | **Group size.** Teams per practice group when groups are assigned automatically. |
+| `schedule.group_size` | int | `4` | **Group size.** Teams per practice group when groups are assigned automatically. From 1 to 100. |
 | `schedule.groups` | map | `{}` | **Practice groups.** Team id -> group label. |
 | `schedule.days` | list | `[]` | **Days.** Ordered days of the Schedule page, shown even before sessions are listed. |
 
@@ -261,7 +261,7 @@ Optional. When present, the Results page shows the bracket and the standings, an
 | `structure` | text or null | Bracket structure in text form, or `null` to generate it. |
 | `order` | list of text or null | Running order of the race ids, or `null` for the default. |
 | `timing` | object | `date`, `start` (`HH:MM`), `raceMin`, `heatMin`, `clock` (`12` or `24`), `breaks` (list of `after`, `min`, `label`). |
-| `results_source` | object | `csv_url` (the published results sheet as CSV), `refresh_seconds`, `frozen` (results are final and stored below). |
+| `results_source` | object | `csv_url` (the published results sheet as CSV), `refresh_seconds` (15 to 3600), `frozen` (results are final and stored below), `sheet_names` (optional: team name as written in the sheet -> team id). |
 | `results` | object | Race id -> list of heats, each a list of team ids in finishing order. |
 
 ## `gallery.json`

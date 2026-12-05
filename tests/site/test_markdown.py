@@ -141,6 +141,14 @@ def test_typographic_quotes_and_dashes():
     assert "It’s “quoted” and ‘single’ – with … dots." in html
 
 
+def test_only_the_substitutions_kramdown_makes():
+    text = "Items (a), (b), (c); C++-based; (tm) (r) (p) +- !!!! ,, and .. stay.\n"
+    assert md.render(text) == f"<p>{text.strip()}</p>\n"
+    assert md.render_inline("a -- b, a---b, wait... ok?....") == "a \u2013 b, a\u2014b, wait\u2026 ok?\u2026."
+    assert md.render_inline("[a -- b](x.html) <https://x.org/a--b>") == (
+        '<a href="x.html">a \u2013 b</a> <a href="https://x.org/a--b">https://x.org/a--b</a>')
+
+
 def test_code_keeps_straight_quotes():
     html = md.render("Run `echo \"it's\"`.\n\n```\nsay \"hi\"\n```\n")
     assert "<code>echo &quot;it's&quot;</code>" in html

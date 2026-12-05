@@ -49,20 +49,24 @@ def test_unknown_placeholder_raises(iros):
         load.expand("{{ Conference }}", iros)
 
 
-def test_code_is_left_alone(iros):
+def test_code_is_left_alone():
+    """Markdown is scanned on its parsed form: code spans and code blocks are not prose."""
     text = (
         "Run `echo {{ conference }}` or ``{{ x }}``.\n\n"
         "```yaml\nname: {{ anything_goes }}\n{% raw %}\n```\n\n"
-        "~~~\n{{ also }}\n~~~\n"
+        "~~~\n{{ also }}\n~~~\n\n"
+        "    {{ indented }}\n\n"
         "After: {{ conference }}\n"
     )
-    out = load.expand(text, iros)
-    assert "`echo {{ conference }}`" in out
-    assert "``{{ x }}``" in out
-    assert "name: {{ anything_goes }}" in out
-    assert "{{ also }}" in out
-    assert out.endswith("After: IROS 2026\n")
+    assert load.markdown_placeholders(text) == ["conference"]
     assert load.text_problems(text, "t") == []
+
+
+def test_expand_does_not_parse_markdown(iros):
+    """expand is for plain text (titles): every placeholder is replaced, backticks or not."""
+    assert load.expand("`{{ conference }}`", iros) == "`IROS 2026`"
+    with pytest.raises(UnknownPlaceholder):
+        load.expand("`{{ x }}`", iros)
 
 
 def test_text_problems():

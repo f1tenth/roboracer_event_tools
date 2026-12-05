@@ -56,11 +56,13 @@
 				<div class="participants"{% if not registration.show_participants %} style="display:none;"{% endif %}>
 				<hr />
 				<h3 id="participants">Participants</h3>
+{% if site.contact_email %}
 				<p>
 				If you have registered for participation but the list below is not updated, please contact us at
 				<a href="mailto:{{ site.contact_email }}"><span class="label">{{ site.contact_email }}</span></a>. <br />
 				Register the modified information under the same team name, and we will update it accordingly.
 				</p>
+{% endif %}
 				<table>
 					<thead>
 						<tr>

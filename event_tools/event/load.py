@@ -10,10 +10,12 @@ a file that changed since, raising `ChangedOnDisk`.
 from __future__ import annotations
 
 import csv
+import html
 import json
 import os
 import re
 import shutil
+import stat
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +28,8 @@ __all__ = [
     "load_event", "check", "save_settings", "save_teams", "save_bracket", "save_gallery",
     "save_private", "save_page", "placeholders", "expand", "new_event",
     "parse_front_matter", "format_front_matter", "toolkit_root", "starter_dir",
-    "examples_dir", "list_examples",
+    "examples_dir", "list_examples", "markdown_placeholders", "expand_markdown_tokens",
+    "symbolic_links", "page_files",
 ]
 
 EVENT_FILE = "event.json"
@@ -208,13 +211,24 @@ def _page_from(path: Path, text: str) -> Page:
 # Loading
 # ---------------------------------------------------------------------------
 
+class _NonFinite(ValueError):
+    pass
+
+
+def _refuse_constant(token: str):
+    raise _NonFinite(token)
+
+
 def _read_json(path: Path, label: str):
     try:
         text = path.read_text(encoding="utf-8")
     except OSError as e:
         raise EventError(f"{label}: cannot read ({e.strerror or e})") from e
     try:
-        return json.loads(text)
+        return json.loads(text, parse_constant=_refuse_constant)
+    except _NonFinite as e:
+        raise EventError(f"{label}: {e} is not allowed in an event file (strict JSON has no "
+                         "NaN or Infinity); write a number or null") from None
     except json.JSONDecodeError as e:
         raise EventError(f"{label}: not valid JSON (line {e.lineno}, column {e.colno}: {e.msg})") from e
 
@@ -254,15 +268,13 @@ def load_event(event_dir) -> Event:
     private = optional(PRIVATE_FILE)
 
     pages = []
-    pages_dir = d / PAGES_DIR
-    if pages_dir.is_dir():
-        for p in sorted(pages_dir.glob("*.md")):
-            rel = f"{PAGES_DIR}/{p.name}"
-            mtimes[rel] = p.stat().st_mtime
-            try:
-                pages.append(_page_from(p, p.read_text(encoding="utf-8")))
-            except (OSError, UnicodeDecodeError) as e:
-                raise EventError(f"{rel}: cannot read ({e})") from e
+    for p in page_files(d):
+        rel = f"{PAGES_DIR}/{p.name}"
+        mtimes[rel] = p.stat().st_mtime
+        try:
+            pages.append(_page_from(p, p.read_text(encoding="utf-8")))
+        except (OSError, UnicodeDecodeError) as e:
+            raise EventError(f"{rel}: cannot read ({e})") from e
 
     return Event(
         dir=d,
@@ -274,6 +286,54 @@ def load_event(event_dir) -> Event:
         private=private if isinstance(private, dict) else None,
         mtimes=mtimes,
     )
+
+
+def _is_regular_file(path: Path) -> bool:
+    """A regular file itself, not a symbolic link (to anything) nor a folder."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def page_files(event_dir) -> list[Path]:
+    """The page files of pages/: names ending in .md that do not start with a dot, and
+    that are regular files. A linked pages/ folder, linked files, hidden files (editor
+    drafts and locks, macOS metadata) and folders are left out."""
+    pages_dir = Path(event_dir) / PAGES_DIR
+    if pages_dir.is_symlink() or not pages_dir.is_dir():
+        return []
+    return [p for p in sorted(pages_dir.iterdir())
+            if p.suffix == ".md" and not p.name.startswith(".") and _is_regular_file(p)]
+
+
+# Files the site is made from: their content is published, so they are never read
+# through a symbolic link by the site builder.
+DATA_FILES = (EVENT_FILE, TEAMS_FILE, BRACKET_FILE, GALLERY_FILE, SCHEDULE_FILE)
+LINK_CHECKED_FOLDERS = ("images", "maps", PAGES_DIR)
+
+
+def symbolic_links(event_dir) -> list[str]:
+    """Event-relative paths of the symbolic links the tools refuse to follow: the data
+    files, the folders images/, maps/ and pages/ themselves, and anything inside them.
+    A linked folder is listed once; nothing inside it is looked at. Hidden names (which
+    are never published) are left out."""
+    d = Path(event_dir)
+    found = [name for name in DATA_FILES if (d / name).is_symlink()]
+    for folder in LINK_CHECKED_FOLDERS:
+        top = d / folder
+        if top.is_symlink():
+            found.append(folder)
+            continue
+        if not top.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(top):  # never follows links
+            base = Path(dirpath)
+            dirnames[:] = [n for n in dirnames if not n.startswith(".")]
+            for name in sorted(dirnames + filenames):
+                if not name.startswith(".") and (base / name).is_symlink():
+                    found.append((base / name).relative_to(d).as_posix())
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -350,7 +410,12 @@ def placeholders(event: Event) -> dict[str, str]:
 
 
 def expand(text: str, event: Event) -> str:
-    """Replace every {{ name }} outside code. Raises UnknownPlaceholder on an unknown name."""
+    """Replace every {{ name }} in plain text, such as a page title.
+
+    The text is not read as Markdown: code spans are not special here. Markdown is
+    expanded on its parsed form instead (`expand_markdown_tokens`, which the site builder
+    uses), where code stays as written. Raises UnknownPlaceholder on an unknown name.
+    """
     values = placeholders(event)
 
     def repl(m: re.Match) -> str:
@@ -359,29 +424,138 @@ def expand(text: str, event: Event) -> str:
             raise UnknownPlaceholder(name)
         return values[name]
 
-    return "".join(
-        piece if is_code else _PLACEHOLDER_RE.sub(repl, piece)
-        for is_code, piece in _prose_segments(text or "")
-    )
+    return _PLACEHOLDER_RE.sub(repl, text or "")
+
+
+# A placeholder inside a link address, where the Markdown parser has percent-encoded
+# the braces and spaces.
+_URL_PLACEHOLDER_RE = re.compile(r"(?:\{\{|%7B%7B)(?:\s|%20)*(.*?)(?:\s|%20)*(?:\}\}|%7D%7D)", re.I)
+_MARKDOWN = None
+
+
+def _markdown_parser():
+    """A Markdown parser that splits text into the same tokens as the site's renderer."""
+    global _MARKDOWN
+    if _MARKDOWN is None:
+        from markdown_it import MarkdownIt
+        _MARKDOWN = MarkdownIt("gfm-like", {"html": True, "linkify": False}).disable("linkify")
+    return _MARKDOWN
+
+
+def _joined_text(children: list) -> list:
+    """Adjacent text tokens merged into one, so a placeholder is never split."""
+    out = []
+    for tok in children:
+        if tok.type == "text" and out and out[-1].type == "text":
+            out[-1].content += tok.content
+        else:
+            out.append(tok)
+    return out
+
+
+def _walk_prose(tokens: list, fn) -> None:
+    """Call fn(text, kind) on every piece of prose of a markdown-it token stream and
+    store what it returns. Code spans and code blocks are never visited.
+
+    kind is "text" (a text node or a title), "html" (raw HTML) or "url" (a link or
+    image address, percent-encoded by the parser).
+    """
+    def inline(children: list) -> list:
+        children = _joined_text(children)
+        for tok in children:
+            if tok.type == "text":
+                tok.content = fn(tok.content, "text")
+            elif tok.type == "html_inline":
+                tok.content = fn(tok.content, "html")
+            elif tok.type in ("link_open", "image"):
+                for attr, kind in (("href", "url"), ("src", "url"), ("title", "text")):
+                    value = tok.attrGet(attr)
+                    if isinstance(value, str):
+                        tok.attrSet(attr, fn(value, kind))
+                if tok.children:
+                    tok.children = inline(tok.children)
+        return children
+
+    for tok in tokens:
+        if tok.type == "inline" and tok.children is not None:
+            tok.children = inline(tok.children)
+        elif tok.type == "html_block":
+            tok.content = fn(tok.content, "html")
+
+
+def expand_markdown_tokens(tokens: list, values: dict[str, str]) -> None:
+    """Expand placeholders in a parsed Markdown token stream, as plain text.
+
+    Values are inserted as text: the renderer escapes them in text and attributes, they
+    are HTML-escaped inside raw HTML and percent-encoded inside addresses. Code is left
+    as written, and so are unknown names (`markdown_placeholders` finds them).
+    """
+    from markdown_it.common.normalize_url import normalizeLink
+
+    def fn(text: str, kind: str) -> str:
+        def repl(m: re.Match) -> str:
+            name = m.group(1)
+            if name not in values:
+                return m.group(0)
+            value = values[name]
+            if kind == "html":
+                return html.escape(value, quote=True)
+            return normalizeLink(value) if kind == "url" else value
+        return (_URL_PLACEHOLDER_RE if kind == "url" else _PLACEHOLDER_RE).sub(repl, text)
+
+    _walk_prose(tokens, fn)
+
+
+def _prose_pieces(text: str) -> tuple[list[tuple[str, str]], list]:
+    """([(piece, kind), ...], tokens) of Markdown, code left out."""
+    tokens = _markdown_parser().parse(text or "")
+    pieces: list[tuple[str, str]] = []
+
+    def fn(piece: str, kind: str) -> str:
+        pieces.append((piece, kind))
+        return piece
+
+    _walk_prose(tokens, fn)
+    return pieces, tokens
+
+
+def markdown_placeholders(text: str) -> list[str]:
+    """Names of the placeholders in Markdown, in order, as the site builder finds them:
+    in text, raw HTML and link addresses, never in code."""
+    pieces, _ = _prose_pieces(text)
+    return [m.group(1) for piece, kind in pieces
+            for m in (_URL_PLACEHOLDER_RE if kind == "url" else _PLACEHOLDER_RE).finditer(piece)]
+
+
+def has_toc_marker(text: str) -> bool:
+    """True when a paragraph of the Markdown holds only [[toc]] (where the contents go)."""
+    tokens = _markdown_parser().parse(text or "")
+    return any(tok.type == "paragraph_open" and i + 1 < len(tokens)
+               and tokens[i + 1].content.strip() == "[[toc]]" for i, tok in enumerate(tokens))
 
 
 def text_problems(text: str, where: str) -> list[Problem]:
     """Unknown placeholders and leftover Liquid tags in event-written Markdown."""
     problems = []
-    for is_code, piece in _prose_segments(text or ""):
-        if is_code:
-            continue
-        for m in _PLACEHOLDER_RE.finditer(piece):
-            if m.group(1) not in schema.PLACEHOLDERS:
-                problems.append(Problem("error", where, str(UnknownPlaceholder(m.group(1)))))
+    pieces, tokens = _prose_pieces(text)
+    for name in markdown_placeholders(text):
+        if name not in schema.PLACEHOLDERS:
+            problems.append(Problem("error", where, str(UnknownPlaceholder(name))))
+    for piece, _kind in pieces:
         for m in _LIQUID_TAG_RE.finditer(piece):
             tag = re.sub(r"\s+", " ", m.group(0))[:60]
             problems.append(Problem("error", where, f"{tag} is a Jekyll tag, which is not "
                                     "interpreted; use a placeholder or a plain relative link"))
-        if re.search(r"^\{:toc\}\s*$", piece, re.M):
-            problems.append(Problem("error", where, "{:toc} is not interpreted; write a line "
-                                    "holding only [[toc]] and set toc: true"))
+    if any(tok.type == "inline" and re.search(r"^\{:toc\}\s*$", tok.content, re.M) for tok in tokens):
+        problems.append(Problem("error", where, "{:toc} is not interpreted; write a line "
+                                "holding only [[toc]] and set toc: true"))
     return problems
+
+
+def plain_text_problems(text: str, where: str) -> list[Problem]:
+    """Unknown placeholders in plain text such as a page title."""
+    return [Problem("error", where, str(UnknownPlaceholder(m.group(1))))
+            for m in _PLACEHOLDER_RE.finditer(text or "") if m.group(1) not in schema.PLACEHOLDERS]
 
 
 # ---------------------------------------------------------------------------
@@ -394,7 +568,10 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 def _check_file_ref(d: Path, value, where: str, problems: list[Problem]) -> None:
     if not isinstance(value, str) or not value or schema.path_problem(value):
         return  # wrong types and bad paths are reported by schema.validate
-    if not (d / value).is_file():
+    why = schema.published_path_problem(value)
+    if why:
+        problems.append(Problem("error", where, f"{value} {why}"))
+    elif not (d / value).is_file():
         problems.append(Problem("error", where, f"file not found: {value}"))
 
 
@@ -467,6 +644,22 @@ def _check_bracket(data, team_ids: set[str], problems: list[Problem]) -> None:
                 err(f"{key}.{k}", "unknown key")
     if "title" in data and not isinstance(data["title"], str):
         err("title", "must be text")
+    source = data.get("results_source") if isinstance(data.get("results_source"), dict) else {}
+    if "refresh_seconds" in source:
+        lo, hi = schema.REFRESH_SECONDS_RANGE
+        value = source["refresh_seconds"]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not lo <= value <= hi:
+            err("results_source.refresh_seconds", f"must be a number of seconds from {lo} to {hi}")
+    if "sheet_names" in source:
+        names = source["sheet_names"]
+        if not isinstance(names, dict):
+            err("results_source.sheet_names", "must be an object (team name in the sheet -> team id)")
+        else:
+            for name, tid in names.items():
+                if not isinstance(name, str) or not name.strip():
+                    err("results_source.sheet_names", "every key must be a team name (text)")
+                else:
+                    known_team(tid, f"results_source.sheet_names.{name}")
     if "structure" in data and data["structure"] is not None and not isinstance(data["structure"], str):
         err("structure", "must be text or null")
     if "order" in data and data["order"] is not None and not (
@@ -527,6 +720,11 @@ def _check_gallery(d: Path, data, problems: list[Problem]) -> None:
     for k in data:
         if k not in schema.GALLERY_KEYS:
             problems.append(Problem("error", f"{where}: {k}", "unknown key"))
+    base = data.get("base_url")
+    if base is not None and not isinstance(base, str):
+        problems.append(Problem("error", f"{where}: base_url", "must be text"))
+    elif base and schema.url_scheme_problem(base):
+        problems.append(Problem("error", f"{where}: base_url", schema.url_scheme_problem(base)))
     for key, folder, pattern in (("photos", "images/gallery/thumbs", "{file}"),
                                  ("videos", "images/gallery/video", "{stem}_poster.jpg")):
         items = data.get(key, [])
@@ -595,11 +793,13 @@ def _check_pages(d: Path, problems: list[Problem]) -> None:
     pages_dir = d / PAGES_DIR
     if not pages_dir.is_dir():
         return
+    if pages_dir.is_symlink():
+        return  # reported with the other symbolic links
     for p in sorted(pages_dir.iterdir()):
         rel = f"{PAGES_DIR}/{p.name}"
-        if p.name.startswith("."):
-            continue
-        if p.suffix != ".md" or not p.is_file():
+        if p.name.startswith(".") or p.is_symlink():
+            continue  # hidden files are ignored; links are reported with the others
+        if p.suffix != ".md" or not _is_regular_file(p):
             problems.append(Problem("warning", rel, "ignored: pages are .md files"))
             continue
         if p.stem in schema.TOOLKIT_PAGES:
@@ -617,9 +817,11 @@ def _check_pages(d: Path, problems: list[Problem]) -> None:
         problems += fm_problems
         if meta or not fm_problems:
             problems += schema.validate_front_matter(meta, rel)
+        for key in ("title", "short_title"):
+            if isinstance(meta.get(key), str):
+                problems += plain_text_problems(meta[key], rel)
         problems += text_problems(body, rel)
-        has_marker = any(not code and re.search(r"^\[\[toc\]\]\s*$", piece, re.M)
-                         for code, piece in _prose_segments(body))
+        has_marker = has_toc_marker(body)
         if meta.get("toc") is True and not has_marker:
             problems.append(Problem("warning", rel, "toc: true but no line holds only [[toc]]"))
         if has_marker and meta.get("toc") is not True:
@@ -685,6 +887,10 @@ def check(event_dir) -> list[Problem]:
                                         "not a team id in teams.json"))
     _check_schedule(d, problems)
     _check_pages(d, problems)
+    for rel in symbolic_links(d):
+        problems.append(Problem("error", rel, "is a symbolic link: the tools never follow links "
+                                "in an event folder (it could publish files from elsewhere); "
+                                "put the file itself here"))
     if not (d / BANNER_FILE).is_file():
         problems.append(Problem("warning", BANNER_FILE, "missing: the site has no banner "
                                 "(`event-tools banner` composes one)"))

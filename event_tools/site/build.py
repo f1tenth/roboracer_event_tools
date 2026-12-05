@@ -3,9 +3,17 @@
 `build` renders every page into a temporary folder together with the toolkit's static
 files and the event's images/ and maps/, then syncs that folder into the output:
 changed files are copied, identical ones are left alone, and stale ones are removed,
-so a rebuild touches only what changed. Stale files are removed only from a folder
-that carries the marker file an earlier build left; the builder never deletes from a
-folder it did not make. Nothing outside the output folder is written.
+so a rebuild touches only what changed.
+
+The output folder is either empty (or missing) and then adopted, or it carries the
+marker file an earlier build left; any other folder is refused, and so is every folder
+inside the toolkit. A symbolic link inside the output is replaced, never written,
+compared or emptied through, and `.git` (a folder or a file) is never touched. Nothing
+outside the output folder is written.
+
+The builder never follows a symbolic link in the event folder: a linked file or folder
+under images/, maps/ or pages/, or a linked data file, is skipped with a warning, so
+nothing under private/ can reach the site.
 
 `serve` previews an event on 127.0.0.1 and rebuilds when a file changes.
 """
@@ -15,6 +23,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import tempfile
 import threading
 import time
@@ -28,7 +37,7 @@ import jinja2
 from markupsafe import Markup
 
 from ..bracket import render as bracket_render
-from ..event.load import Event, load_event
+from ..event.load import Event, load_event, symbolic_links, toolkit_root
 from . import context as ctx_mod
 from . import markdown
 
@@ -40,6 +49,8 @@ MARKER_TEXT = ("This folder is written by `event-tools build`. A rebuild replace
 PUBLISHED_EVENT_DIRS = ("images", "maps")
 # Folders of the event the output must not be inside (they are read by the build).
 SOURCE_EVENT_DIRS = ("images", "maps", "pages", "private", "tracks")
+# Never listed, compared, written or removed in the output folder.
+PROTECTED = (".git",)
 _ROOT_ADDRESS = re.compile(r'''\b(?:href|src|poster|data-full|data-download|data-poster)\s*=\s*["']/(?!/)([^"']*)''')
 
 
@@ -57,8 +68,11 @@ class BuildReport:
 # Rendering
 # ---------------------------------------------------------------------------
 
-def environment() -> jinja2.Environment:
-    """The Jinja2 environment of the site templates (autoescaping on)."""
+def environment(placeholders: dict[str, str] | None = None) -> jinja2.Environment:
+    """The Jinja2 environment of the site templates (autoescaping on).
+
+    placeholders: name -> value; the Markdown filters expand them as plain text.
+    """
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(ctx_mod.TEMPLATES_DIR)),
         autoescape=True,
@@ -67,17 +81,18 @@ def environment() -> jinja2.Environment:
         lstrip_blocks=True,
         keep_trailing_newline=True,
     )
+    values = dict(placeholders or {})
     env.filters["markdown"] = lambda text, offset=ctx_mod.PAGE_HEADING_OFFSET, toc=False: Markup(
-        markdown.render(text, offset=offset, toc=toc))
-    env.filters["markdown_inline"] = lambda text: Markup(markdown.render_inline(text))
-    env.filters["markdown_items"] = lambda text: Markup(markdown.render_list_items(text))
+        markdown.render(text, offset=offset, toc=toc, values=values))
+    env.filters["markdown_inline"] = lambda text: Markup(markdown.render_inline(text, values=values))
+    env.filters["markdown_items"] = lambda text: Markup(markdown.render_list_items(text, values=values))
     return env
 
 
 def render_pages(event: Event, warnings: list[str]) -> tuple[dict, dict[str, str]]:
     """(context, page file name -> HTML) for every page of the site."""
     context = ctx_mod.build_context(event, warnings)
-    env = environment()
+    env = environment(context["site"]["placeholders"])
     pages: dict[str, str] = {}
     for page in context["pages"]:
         html = env.get_template(page["template"]).render(**context, page=page)
@@ -88,17 +103,22 @@ def render_pages(event: Event, warnings: list[str]) -> tuple[dict, dict[str, str
     return context, pages
 
 
-def _copy_tree(src: Path, dest: Path) -> None:
-    """Copy the files under src to dest, skipping hidden files and folders."""
-    for dirpath, dirnames, filenames in os.walk(src):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
-        rel = Path(dirpath).relative_to(src)
+def _copy_tree(src: Path, dest: Path, follow_links: bool) -> None:
+    """Copy the files under src to dest, skipping hidden files and folders, and (unless
+    follow_links) every symbolic link, file or folder."""
+    if not follow_links and src.is_symlink():
+        return
+    for dirpath, dirnames, filenames in os.walk(src):  # does not descend into linked folders
+        base = Path(dirpath)
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".")
+                             and (follow_links or not (base / d).is_symlink()))
+        rel = base.relative_to(src)
         for name in sorted(filenames):
-            if name.startswith("."):
+            if name.startswith(".") or (not follow_links and (base / name).is_symlink()):
                 continue
             target = dest / rel / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(dirpath) / name, target)
+            shutil.copyfile(base / name, target)
 
 
 def _write_text(path: Path, text: str) -> None:
@@ -107,14 +127,33 @@ def _write_text(path: Path, text: str) -> None:
         f.write(text)
 
 
+def _drop_linked_data(event: Event, warnings: list[str]) -> None:
+    """Warn about every symbolic link of the event folder, and forget data read through one."""
+    for rel in symbolic_links(event.dir):
+        warnings.append(f"{rel}: is a symbolic link; it is not published (the builder never "
+                        "follows links in the event folder)")
+        if rel == "teams.json":
+            event.teams = []
+        elif rel == "bracket.json":
+            event.bracket = None
+        elif rel == "gallery.json":
+            event.gallery = None
+        elif rel == "pages":
+            event.pages = []
+        # schedule.csv: the context never reads a linked one; images/, maps/ and
+        # pages/*.md: the copy and the loader skip linked files and folders.
+
+
 def render_site(event: Event, stage: Path, warnings: list[str]) -> list[str]:
     """Write the whole site into the empty folder stage. Returns the page file names."""
+    _drop_linked_data(event, warnings)
     context, pages = render_pages(event, warnings)
-    _copy_tree(ctx_mod.STATIC_DIR, stage)
+    _copy_tree(ctx_mod.STATIC_DIR, stage, follow_links=True)  # the toolkit's own files
     for name in PUBLISHED_EVENT_DIRS:
         if event.path(name).is_dir():
-            _copy_tree(event.path(name), stage / name)
-    if not event.path("images/banner.png").is_file():
+            _copy_tree(event.path(name), stage / name, follow_links=False)
+    banner = event.path("images/banner.png")
+    if not banner.is_file() or banner.is_symlink():
         warnings.append("images/banner.png: missing; the site has no banner "
                         "(`event-tools banner` composes one)")
     if context["rules"]["numbering_css"]:
@@ -141,17 +180,17 @@ def render_site(event: Event, stage: Path, warnings: list[str]) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def _entries(root: Path) -> set[str]:
-    """Relative paths of the files and symbolic links under root (never inside .git)."""
+    """Relative paths of the files and symbolic links under root, never in or of `.git`."""
     found = set()
     for dirpath, dirnames, filenames in os.walk(root):  # does not follow symbolic links
         base = Path(dirpath)
         rel = base.relative_to(root)
         for d in list(dirnames):
-            if d == ".git":
+            if d in PROTECTED:
                 dirnames.remove(d)
             elif (base / d).is_symlink():
                 found.add((rel / d).as_posix())
-        found.update((rel / name).as_posix() for name in filenames)
+        found.update((rel / name).as_posix() for name in filenames if name not in PROTECTED)
     return found
 
 
@@ -167,44 +206,45 @@ def _same_content(a: Path, b: Path) -> bool:
                 return True
 
 
-def _install(src: Path, out: Path, rel: str, managed: bool, warnings: list[str]) -> bool:
-    """Copy src to out/rel atomically, never writing through a symbolic link."""
-    parts = Path(rel).parts
-    current = out
-    for part in parts[:-1]:
-        current = current / part
-        if current.is_symlink() or (current.exists() and not current.is_dir()):
-            if not managed:
-                warnings.append(f"{rel}: not written, {current.relative_to(out)} is in the way")
-                return False
-            current.unlink()
-        if not current.exists():
-            current.mkdir()
-    dest = out / rel
+def _real_folders(out: Path, wanted: set[str], warnings: list[str]) -> None:
+    """Make every folder the site needs a real folder of out: a symbolic link (or a file)
+    in its place is removed first, so nothing is compared or written through it."""
+    folders = sorted({p for rel in wanted for p in Path(rel).parents if str(p) != "."},
+                     key=lambda p: len(p.parts))
+    for folder in folders:
+        path = out / folder
+        if path.is_symlink():
+            warnings.append(f"{path}: was a symbolic link; replaced with a real folder (what it "
+                            "pointed to is left alone)")
+            path.unlink()
+        elif path.exists() and not path.is_dir():
+            path.unlink()
+        if not path.exists():
+            path.mkdir()
+
+
+def _install(src: Path, dest: Path) -> None:
+    """Copy src to dest atomically; a symbolic link at dest is replaced, not followed."""
     if dest.is_dir() and not dest.is_symlink():
-        if not managed:
-            warnings.append(f"{rel}: not written, a folder of that name is in the way")
-            return False
         shutil.rmtree(dest)
     fd, tmp = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as f, open(src, "rb") as s:
             shutil.copyfileobj(s, f)
         os.chmod(tmp, 0o644)
-        os.replace(tmp, dest)  # replaces a symbolic link itself, not its target
+        os.replace(tmp, dest)
     except BaseException:
         try:
             os.unlink(tmp)
         except FileNotFoundError:
             pass
         raise
-    return True
 
 
 def _remove_empty_dirs(out: Path) -> None:
     for dirpath, dirnames, filenames in os.walk(out, topdown=False):
         path = Path(dirpath)
-        if path == out or ".git" in path.relative_to(out).parts or path.is_symlink():
+        if path == out or any(part in PROTECTED for part in path.relative_to(out).parts):
             continue
         try:
             path.rmdir()  # only succeeds when empty
@@ -212,31 +252,46 @@ def _remove_empty_dirs(out: Path) -> None:
             pass
 
 
+def _refusal(out: Path) -> str | None:
+    """Why the builder may not take over out, or None."""
+    if not out.exists():
+        return None
+    if not out.is_dir():
+        return f"the output folder {out} is a file"
+    names = [n for n in os.listdir(out) if n not in PROTECTED]
+    if names and MARKER not in names:
+        return (f"the output folder {out} is not empty and was not made by event-tools build "
+                f"(it has no {MARKER} file). Empty it or choose another folder; or, to let the "
+                f"builder take it over, create an empty {MARKER} file in it: every file that is "
+                "not part of the site is then removed.")
+    return None
+
+
 def sync(stage: Path, out: Path, warnings: list[str]) -> tuple[int, int, int]:
-    """Make out hold what stage holds. Returns (written, removed, unchanged)."""
+    """Make out hold what stage holds. Returns (written, removed, unchanged).
+
+    out must be empty, missing or marked (`_refusal`)."""
+    why = _refusal(out)
+    if why:
+        raise ValueError(why)
     out.mkdir(parents=True, exist_ok=True)
     existing = _entries(out)
-    managed = MARKER in existing or not existing
     wanted = _entries(stage)
-    if not managed:
-        wanted.discard(MARKER)
-        warnings.append(f"{out} holds files that event-tools build did not make (it has no {MARKER} "
-                        "file): the site was written into it but nothing was removed. Build into an "
-                        "empty folder to let the builder keep it in sync.")
+    _real_folders(out, wanted, warnings)
     written = removed = unchanged = 0
     for rel in sorted(wanted):
         src, dest = stage / rel, out / rel
         if dest.is_file() and not dest.is_symlink() and _same_content(src, dest):
             unchanged += 1
-        elif _install(src, out, rel, managed, warnings):
+        else:
+            _install(src, dest)
             written += 1
-    if managed:
-        for rel in sorted(existing - wanted, reverse=True):
-            path = out / rel
-            if path.is_symlink() or path.is_file():
-                path.unlink()
-                removed += 1
-        _remove_empty_dirs(out)
+    for rel in sorted(existing - wanted, reverse=True):
+        path = out / rel
+        if path.is_symlink() or path.is_file():
+            path.unlink()  # a link is removed itself; what it points to is left alone
+            removed += 1
+    _remove_empty_dirs(out)
     return written, removed, unchanged
 
 
@@ -244,24 +299,43 @@ def sync(stage: Path, out: Path, warnings: list[str]) -> tuple[int, int, int]:
 # Entry points
 # ---------------------------------------------------------------------------
 
-def _check_out_dir(event: Event, out: Path) -> None:
-    """Refuse an output folder that is, holds, or sits inside a folder the build reads."""
-    def inside(path: Path, folder: Path) -> bool:
-        return path == folder or folder in path.parents
+def _inside(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
 
-    if inside(event.dir, out):
+
+def _check_out_dir(event: Event, out: Path) -> None:
+    """Refuse an output folder that is, holds, or sits inside a folder the build reads or
+    the toolkit itself, and one the builder did not make."""
+    if _inside(event.dir, out):
         raise ValueError(f"the output folder {out} is the event folder or contains it; "
                          "build into its docs/ folder or another empty folder")
     for name in SOURCE_EVENT_DIRS:
-        if inside(out, event.dir / name):
+        if _inside(out, event.dir / name):
             raise ValueError(f"the output folder {out} is inside the event's {name}/ folder")
-    if inside(out, ctx_mod.SITE_DIR) or inside(ctx_mod.SITE_DIR, out):
-        raise ValueError(f"the output folder {out} overlaps the toolkit's site builder")
+    toolkit = Path(os.path.realpath(toolkit_root()))
+    if _inside(out, toolkit) or _inside(toolkit, out):
+        raise ValueError(f"the output folder {out} is inside the toolkit ({toolkit}), which is never "
+                         "written to; build the bundled events into a temporary folder, e.g. "
+                         "--out $(mktemp -d)")
+    why = _refusal(out)
+    if why:
+        raise ValueError(why)
+
+
+def _check_event(event: Event) -> None:
+    if not (event.dir / "event.json").is_file():
+        raise ValueError(f"{event.dir} has no event.json: it holds only a bracket, so there is no "
+                         "site to build. `event-tools bracket export` writes the bracket as one "
+                         "HTML file instead.")
+    if (event.dir / "event.json").is_symlink():
+        raise ValueError(f"{event.dir / 'event.json'} is a symbolic link; the builder never follows "
+                         "links in the event folder: put the file itself there")
 
 
 def build(event_dir, out_dir=None) -> BuildReport:
     """Build the site of event_dir into out_dir (default: event_dir/docs)."""
     event = load_event(event_dir)
+    _check_event(event)
     out = Path(os.path.abspath(out_dir if out_dir is not None else event.dir / "docs"))
     _check_out_dir(event, Path(os.path.realpath(out)))
     warnings: list[str] = []
@@ -298,45 +372,69 @@ class _QuietHandler(SimpleHTTPRequestHandler):
         pass
 
 
+def _stop(signum, frame):
+    raise KeyboardInterrupt
+
+
+def _on_stop_signals(handler) -> dict:
+    """Install handler for SIGTERM and SIGHUP; returns the previous handlers. Outside the
+    main thread (where Python cannot set handlers) nothing is changed."""
+    previous = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            previous[sig] = signal.signal(sig, handler)
+        except (ValueError, OSError):
+            pass
+    return previous
+
+
 def serve(event_dir, port: int = 8000, open_browser: bool = True) -> None:
     """Preview the built site locally, rebuilding on change.
 
     The preview is built into a temporary folder, so it never changes the event's
-    docs/ (run `event-tools build` for that) nor a bundled example.
+    docs/ (run `event-tools build` for that) nor a bundled example. It is served on
+    127.0.0.1 only. Ctrl+C, SIGTERM and SIGHUP stop it and remove the folder.
     """
     event_dir = Path(event_dir).resolve()
-    with tempfile.TemporaryDirectory(prefix="event-tools-serve-") as tmp:
-        out = Path(tmp) / "site"
+    previous = _on_stop_signals(_stop)
+    try:
+        with tempfile.TemporaryDirectory(prefix="event-tools-serve-") as tmp:
+            out = Path(tmp) / "site"
 
-        def rebuild() -> None:
-            report = build(event_dir, out)
-            for warning in report.warnings:
-                print(f"warning: {warning}")
-            print(f"Built {len(report.pages)} page(s): {report.written} written, "
-                  f"{report.removed} removed, {report.unchanged} unchanged.", flush=True)
+            def rebuild() -> None:
+                report = build(event_dir, out)
+                for warning in report.warnings:
+                    print(f"warning: {warning}")
+                print(f"Built {len(report.pages)} page(s): {report.written} written, "
+                      f"{report.removed} removed, {report.unchanged} unchanged.", flush=True)
 
-        rebuild()
-        handler = partial(_QuietHandler, directory=str(out))
-        server = ThreadingHTTPServer(("127.0.0.1", port), handler)
-        url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        print(f"Serving a preview of {event_dir} at {url} (Ctrl+C stops).")
-        print("It rebuilds when a file changes; `event-tools build` updates docs/.", flush=True)
-        if open_browser:
-            webbrowser.open(url)
-        seen = _watched_files(event_dir)
-        try:
-            while True:
-                time.sleep(1.0)
-                now = _watched_files(event_dir)
-                if now != seen:
-                    seen = now
-                    try:
-                        rebuild()
-                    except Exception as e:  # keep serving the last good build
-                        print(f"Build failed: {e}", flush=True)
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.shutdown()
-            server.server_close()
+            rebuild()
+            server = ThreadingHTTPServer(("127.0.0.1", port), partial(_QuietHandler, directory=str(out)))
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://127.0.0.1:{server.server_address[1]}/index.html"
+                print(f"Serving a preview of {event_dir} at {url} (Ctrl+C stops).")
+                print("It rebuilds when a file changes; `event-tools build` updates docs/.", flush=True)
+                if open_browser:
+                    webbrowser.open(url)
+                seen = _watched_files(event_dir)
+                while True:
+                    time.sleep(1.0)
+                    now = _watched_files(event_dir)
+                    if now != seen:
+                        seen = now
+                        try:
+                            rebuild()
+                        except Exception as e:  # keep serving the last good build
+                            print(f"Build failed: {e}", flush=True)
+            except KeyboardInterrupt:
+                pass
+            finally:
+                server.shutdown()
+                server.server_close()
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)

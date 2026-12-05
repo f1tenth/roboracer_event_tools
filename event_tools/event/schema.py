@@ -14,11 +14,14 @@ part of that path. A field of type `list` holds objects whose own fields are lis
 from __future__ import annotations
 
 import copy
+import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
+
+from .dates import OFFSET_LIMIT
 
 FORMAT_VERSION = 1
 
@@ -51,6 +54,8 @@ class Field:
     help: str = ""
     choices: tuple[str, ...] = ()
     item: tuple["Field", ...] = ()   # fields of each element of a "list" field
+    minimum: float | None = None     # inclusive bounds of an "int" or "float" field
+    maximum: float | None = None
 
     @property
     def section(self) -> str:
@@ -213,7 +218,7 @@ FIELDS: tuple[Field, ...] = tuple([
           "Shown on the home page and composed into the banner, e.g. `images/IROS.png`."),
     Field("event.banner_logo_scale", "float", 1.0, "Banner logo scale",
           "Height of the conference logo on the banner, relative to the Roboracer icon "
-          "(1.0 = same height)."),
+          "(1.0 = same height).", maximum=10.0),
     Field("event.venue_name", "text", "Venue Name", "Venue"),
     Field("event.location", "text", "City, Country", "Location", "City and country of the venue."),
     Field("event.venue_url", "url", "", "Venue website"),
@@ -234,7 +239,8 @@ FIELDS: tuple[Field, ...] = tuple([
     Field("dates.race_day", "date", "", "Race day",
           "The day of the head-to-head race. Every other date is computed from it."),
     *[Field(f"dates.offsets.{name}", "int", _OFFSET_DEFAULTS[name], _OFFSET_LABELS[name],
-            "Days relative to the race day (negative = before).") for name in OFFSET_NAMES],
+            "Days relative to the race day (negative = before).",
+            minimum=-OFFSET_LIMIT, maximum=OFFSET_LIMIT) for name in OFFSET_NAMES],
 
     # competition days
     *_competition_day_fields(),
@@ -289,7 +295,8 @@ FIELDS: tuple[Field, ...] = tuple([
     Field("schedule.timezone_label", "text", "ET", "Time zone label",
           "Shown in the time column headings."),
     Field("schedule.group_size", "int", 4, "Group size",
-          "Teams per practice group when groups are assigned automatically."),
+          "Teams per practice group when groups are assigned automatically.",
+          minimum=1, maximum=100),
     Field("schedule.groups", "map", {}, "Practice groups", "Team id -> group label."),
     Field("schedule.days", "list", [], "Days",
           "Ordered days of the Schedule page, shown even before sessions are listed.",
@@ -354,14 +361,16 @@ BRACKET_KEYS = {
     "timing": ("object", "`date`, `start` (`HH:MM`), `raceMin`, `heatMin`, `clock` (`12` or "
                          "`24`), `breaks` (list of `after`, `min`, `label`)."),
     "results_source": ("object", "`csv_url` (the published results sheet as CSV), "
-                                 "`refresh_seconds`, `frozen` (results are final and stored "
-                                 "below)."),
+                                 "`refresh_seconds` (15 to 3600), `frozen` (results are final "
+                                 "and stored below), `sheet_names` (optional: team name as "
+                                 "written in the sheet -> team id)."),
     "results": ("object", "Race id -> list of heats, each a list of team ids in finishing "
                           "order."),
 }
 BRACKET_FORMAT_KEYS = ("cars", "uneven", "lfHeats", "gfHeats", "points")
 BRACKET_TIMING_KEYS = ("date", "start", "raceMin", "heatMin", "clock", "breaks")
-BRACKET_SOURCE_KEYS = ("csv_url", "refresh_seconds", "frozen")
+BRACKET_SOURCE_KEYS = ("csv_url", "refresh_seconds", "frozen", "sheet_names")
+REFRESH_SECONDS_RANGE = (15, 3600)
 
 GALLERY_KEYS = {
     "intro": ("text", "Sentence above the gallery."),
@@ -377,6 +386,12 @@ GALLERY_KEYS = {
 }
 
 SCHEDULE_COLUMNS = ("Date", "Start", "End", "Session", "Group", "Team", "Notes")
+
+# The folders of an event that are published as they are; every image a setting names
+# must be in one of them.
+PUBLISHED_FOLDERS = ("images", "maps")
+# The only address schemes the site publishes.
+SAFE_URL_SCHEMES = ("http", "https", "mailto")
 
 FILES = (
     ("event.json", "public settings, described below"),
@@ -458,6 +473,7 @@ def apply_defaults(settings: dict) -> dict:
 # Validation
 # ---------------------------------------------------------------------------
 
+_SCHEME_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
 _DOMAIN_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$")
 _URL_RE = re.compile(r"^(https?://|mailto:)\S+$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -477,6 +493,50 @@ def _type_name(value: Any) -> str:
     if isinstance(value, dict):
         return "an object"
     return type(value).__name__
+
+
+def url_scheme_problem(value: str) -> str | None:
+    """Why an address may not be published (a scheme other than http, https or mailto),
+    or None. Addresses without a scheme (relative ones) are fine here."""
+    # Browsers ignore white space and control characters inside a scheme.
+    cleaned = re.sub(r"[\x00-\x20\x7f]", "", value or "")
+    m = _SCHEME_RE.match(cleaned)
+    if m and m.group(1).lower() not in SAFE_URL_SCHEMES:
+        return (f"{m.group(1).lower()}: addresses are not published; use an http, https or "
+                "mailto address")
+    return None
+
+
+def published_path_problem(value: str) -> str | None:
+    """Why a file path is not in a published folder (images/ or maps/), or None."""
+    first = PurePosixPath(value).parts[0] if value else ""
+    if first not in PUBLISHED_FOLDERS or PurePosixPath(value).parts == (first,):
+        return ("is not published: only images/ and maps/ are copied to the site, so put the "
+                "file in images/")
+    return None
+
+
+def _number_range_problem(f: Field, value) -> str | None:
+    lo, hi = f.minimum, f.maximum
+    if (lo is not None and value < lo) or (hi is not None and value > hi):
+        if lo is not None and hi is not None:
+            return f"must be from {lo:g} to {hi:g}, not {value:g}"
+        return f"must be at least {lo:g}" if lo is not None else f"must be at most {hi:g}"
+    return None
+
+
+def non_finite_numbers(data, prefix: str = "") -> list[str]:
+    """Dotted paths of every NaN or infinite number in data."""
+    found = []
+    if isinstance(data, float) and not math.isfinite(data):
+        found.append(prefix)
+    elif isinstance(data, dict):
+        for k, v in data.items():
+            found += non_finite_numbers(v, f"{prefix}.{k}" if prefix else str(k))
+    elif isinstance(data, list):
+        for n, v in enumerate(data):
+            found += non_finite_numbers(v, f"{prefix}[{n}]")
+    return found
 
 
 def path_problem(value: str) -> str | None:
@@ -515,8 +575,12 @@ def _check_value(f: Field, value: Any, where: str, problems: list[Problem]) -> N
                     err(f"{value!r} is not a date as YYYY-MM-DD")
         elif t == "email" and value and not _EMAIL_RE.match(value):
             err(f"{value!r} is not an email address")
-        elif t == "url" and value and not _URL_RE.match(value):
-            warn(f"{value!r} does not start with https://, http:// or mailto:")
+        elif t == "url" and value:
+            why = url_scheme_problem(value)
+            if why:
+                err(why)
+            elif not _URL_RE.match(value):
+                warn(f"{value!r} does not start with https://, http:// or mailto:")
         elif t == "domain" and value and not _DOMAIN_RE.match(value):
             err(f"{value!r} is not a domain name (no https://, no slashes)")
         elif t == "path" and value:
@@ -526,11 +590,17 @@ def _check_value(f: Field, value: Any, where: str, problems: list[Problem]) -> N
     elif t == "int":
         if isinstance(value, bool) or not isinstance(value, int):
             err(f"must be a whole number, not {_type_name(value)}")
+        elif _number_range_problem(f, value):
+            err(_number_range_problem(f, value))
     elif t == "float":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             err(f"must be a number, not {_type_name(value)}")
+        elif not math.isfinite(value):
+            err("must be a finite number")
         elif value <= 0:
             err("must be greater than 0")
+        elif _number_range_problem(f, value):
+            err(_number_range_problem(f, value))
     elif t == "bool":
         if not isinstance(value, bool):
             err(f"must be true or false, not {_type_name(value)}")
@@ -586,6 +656,11 @@ def validate(settings: dict, where: str = "event.json") -> list[Problem]:
                                             f"must be an object, not {_type_name(v)}"))
 
     walk(settings, tree, "")
+
+    float_keys = {f.key for f in FIELDS if f.type == "float"}
+    for key in non_finite_numbers(settings):
+        if key not in float_keys:  # float fields say so themselves below
+            problems.append(Problem("error", f"{where}: {key}", "must be a finite number"))
 
     for f in FIELDS:
         missing = object()
@@ -645,6 +720,10 @@ def _field_table(fields, prefix: str = "") -> list[str]:
         if f.choices:
             type_text += ": " + ", ".join(f"`{c}`" for c in f.choices)
         desc = f"**{f.label}.**" + (f" {f.help}" if f.help else "")
+        if f.minimum is not None and f.maximum is not None:
+            desc += f" From {f.minimum:g} to {f.maximum:g}."
+        elif f.maximum is not None:
+            desc += f" At most {f.maximum:g}."
         lines.append(f"| `{prefix}{f.key}` | {_md_cell(type_text)} | "
                      f"{_md_cell(_default_text(f))} | {_md_cell(desc)} |")
     return lines

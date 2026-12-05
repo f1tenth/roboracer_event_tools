@@ -1,13 +1,17 @@
 """Markdown for the site, set up to give what kramdown gave the old Jekyll site.
 
-markdown-it-py with the `gfm-like` preset, raw HTML allowed, typographic replacements
-and quotes on, and no automatic links. On top of that:
+markdown-it-py with the `gfm-like` preset, raw HTML allowed, typographic quotes on, and
+no automatic links. Of markdown-it's other typographic replacements only those kramdown
+makes are kept: `...` (ellipsis), `--` (en dash), `---` (em dash); `(c)`, `+-` and the
+like stay as written. On top of that:
 
 - a heading-level offset (`#` with offset 2 becomes a third-level heading);
 - heading ids spelled as kramdown's GFM parser spells them, so existing links such as
   `rules.html#green-flag` keep working;
 - the contents list, written as a line holding only `[[toc]]`, rendered like kramdown's
-  (`<ul id="markdown-toc">`, nested by level, `id="markdown-toc-<slug>"` on each link).
+  (`<ul id="markdown-toc">`, nested by level, `id="markdown-toc-<slug>"` on each link);
+- placeholders, expanded on the parsed text when values are given: as plain text, never
+  inside code (event_tools.event.load.expand_markdown_tokens).
 
 Everything here works on markdown-it's token stream; the renderer writes the HTML.
 """
@@ -19,7 +23,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_core import StateCore
 from markdown_it.token import Token
+
+from ..event.load import expand_markdown_tokens
 
 __all__ = ["render", "render_inline", "render_list_items", "is_bullet_list", "heading_id",
            "TOC_MARKER"]
@@ -31,10 +38,40 @@ TOC_MARKER = "[[toc]]"
 _NON_WORD = re.compile(r"[^\w\- \t]")
 
 
+_TYPOGRAPHY_RE = re.compile(r"---|--|\.\.\.")
+_TYPOGRAPHY = {"---": "\u2014", "--": "\u2013", "...": "\u2026"}
+
+
+def _kramdown_typography(state: StateCore) -> None:
+    """The typographic symbols kramdown makes: em dash, en dash, ellipsis."""
+    if not state.md.options.typographer:
+        return
+    for tok in state.tokens:
+        if tok.type != "inline" or not tok.children:
+            continue
+        in_autolink = 0
+        for child in tok.children:
+            if child.type == "link_open" and child.info == "auto":
+                in_autolink += 1
+            elif child.type == "link_close" and child.info == "auto":
+                in_autolink -= 1
+            elif child.type == "text" and not in_autolink:
+                child.content = _TYPOGRAPHY_RE.sub(lambda m: _TYPOGRAPHY[m.group(0)], child.content)
+
+
+def _placeholders(state: StateCore) -> None:
+    values = state.env.get("placeholders") if isinstance(state.env, dict) else None
+    if values:
+        expand_markdown_tokens(state.tokens, values)
+
+
 def _parser() -> MarkdownIt:
     md = MarkdownIt("gfm-like", {"html": True, "linkify": False, "typographer": True})
-    md.enable(["replacements", "smartquotes"])
-    md.disable("linkify")  # the core and the inline rule share the name
+    md.disable(["linkify", "replacements"])  # linkify: the core and the inline rule share the name
+    md.enable("smartquotes")
+    md.core.ruler.before("smartquotes", "kramdown_typography", _kramdown_typography)
+    # After the typography, so values are inserted exactly as they are.
+    md.core.ruler.before("text_join", "placeholders", _placeholders)
     return md
 
 
@@ -110,14 +147,20 @@ def _is_marker(tokens: list[Token], i: int) -> bool:
             and tokens[i + 2].type == "paragraph_close")
 
 
-def render(text: str, offset: int = 0, toc: bool = False) -> str:
+def _env(values: dict[str, str] | None) -> dict:
+    return {"placeholders": values} if values else {}
+
+
+def render(text: str, offset: int = 0, toc: bool = False, values: dict[str, str] | None = None) -> str:
     """Markdown -> HTML.
 
     offset: added to every heading level (capped at 6).
     toc: replace the first line holding only [[toc]] with the contents list of all the
     headings. Without toc, such lines are dropped.
+    values: placeholder name -> value; placeholders are expanded as plain text.
+    Heading ids are spelled from the text as written, before placeholders are expanded.
     """
-    tokens = _MD.parse(text or "")
+    tokens = _MD.parse(text or "", _env(values))
     counter: Counter = Counter()
     entries: list[_Entry] = []
     for i, tok in enumerate(tokens):
@@ -145,9 +188,9 @@ def render(text: str, offset: int = 0, toc: bool = False) -> str:
     return _MD.renderer.render(out, _MD.options, {})
 
 
-def render_inline(text: str) -> str:
+def render_inline(text: str, values: dict[str, str] | None = None) -> str:
     """Markdown of one paragraph's content -> HTML without the paragraph wrapper."""
-    return _MD.renderInline(text or "")
+    return _MD.renderInline(text or "", _env(values))
 
 
 def _blocks(tokens: list[Token]) -> list[tuple[int, int]]:
@@ -169,13 +212,13 @@ def is_bullet_list(text: str) -> bool:
     return len(blocks) == 1 and tokens[0].type == "bullet_list_open"
 
 
-def render_list_items(text: str) -> str:
+def render_list_items(text: str, values: dict[str, str] | None = None) -> str:
     """The <li> items of Markdown that is one bullet list, without the list around them.
 
     Used to continue a list the page itself starts. Text that is not one bullet list is
     rendered whole.
     """
-    tokens = _MD.parse(text or "")
+    tokens = _MD.parse(text or "", _env(values))
     if not is_bullet_list(text):
         return _MD.renderer.render(tokens, _MD.options, {})
     return _MD.renderer.render(tokens[1:-1], _MD.options, {})

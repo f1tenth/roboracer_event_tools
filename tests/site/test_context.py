@@ -337,7 +337,7 @@ def test_starter_context(starter_event):
     assert ctx["registration"]["participants"] == []
     assert ctx["results"]["show_placeholder"] is True and ctx["results"]["bracket_html"] == ""
     assert ctx["gallery"]["has_items"] is False
-    assert ctx["schedule"]["markdown"] == ""
+    assert ctx["schedule"]["groups"] == [] and ctx["schedule"]["days"] == []
 
 
 def test_schedule_uses_team_names(tmp_path):
@@ -349,10 +349,11 @@ def test_schedule_uses_team_names(tmp_path):
         ",10:00,12:00,Open Practice,A,,\n", encoding="utf-8")
     event = load_event(folder)
     event.settings["schedule"]["groups"] = {"team-a": "A"}
-    markdown = context(event)["schedule"]["markdown"]
-    assert "**Group A** — Team Alpha" in markdown
-    assert "| 1 | 09:00 - 09:20 | Team Alpha |" in markdown
-    assert "team-a" not in markdown
+    schedule = context(event)["schedule"]
+    assert schedule["groups"] == [{"label": "A", "teams": ["Team Alpha"]}]
+    assert schedule["days"][0]["bookings"][0]["rows"] == [{"slot": 1, "time": "09:00 - 09:20",
+                                                          "team": "Team Alpha"}]
+    assert "team-a" not in str(schedule)
     html = pages(event)["race_schedule.html"]
     assert '<h5 id="sunday-may-30">Sunday, May 30</h5>' in html
     assert '<h4 id="practice-groups">Practice Groups</h4>' in html

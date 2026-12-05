@@ -3,6 +3,7 @@ starter, minimal writes, stale files, and addresses that work from disk."""
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import socket
@@ -111,10 +112,16 @@ def test_rules_version_from_submodule(built_example):
 
 
 def test_rules_version_missing_is_a_warning(tmp_path, monkeypatch, example_dir):
-    monkeypatch.setattr(ctx_mod, "RULES_DIR", tmp_path / "no-rules-checkout")
+    # The rules files without their git checkout, as in a downloaded copy of the toolkit.
+    copy = tmp_path / "rules-without-git"
+    copy.mkdir()
+    for name in (ctx_mod.RULES_TEXT, ctx_mod.RULES_STYLESHEET):
+        shutil.copy(ctx_mod.RULES_DIR / name, copy / name)
+    monkeypatch.setattr(ctx_mod, "RULES_DIR", copy)
     report = build(example_dir, tmp_path / "out")
     assert any("rules submodule is not checked out" in w for w in report.warnings)
-    assert "<i>Version:" not in (tmp_path / "out" / "rules.html").read_text(encoding="utf-8")
+    rules = (tmp_path / "out" / "rules.html").read_text(encoding="utf-8")
+    assert "<i>Version:" not in rules and 'id="general"' in rules
 
 
 # ---------------------------------------------------------------------------
@@ -195,28 +202,6 @@ def test_stale_file_removed_with_marker(tmp_path, example_dir):
     assert not (out / "old_page.html").exists()
     assert not (out / "images" / "old").exists()
     assert report.warnings == []
-
-
-def test_stale_file_kept_without_marker(tmp_path, example_dir):
-    out = tmp_path / "docs"
-    build(example_dir, out)
-    (out / MARKER).unlink()
-    (out / "notes.txt").write_text("mine", encoding="utf-8")
-    report = build(example_dir, out)
-    assert report.removed == 0
-    assert (out / "notes.txt").read_text(encoding="utf-8") == "mine"
-    assert not (out / MARKER).exists()  # the builder does not adopt a folder it did not make
-    assert any("nothing was removed" in w for w in report.warnings)
-
-
-def test_non_empty_folder_gets_the_site_but_loses_nothing(tmp_path, example_dir):
-    out = tmp_path / "docs"
-    out.mkdir()
-    (out / "README.md").write_text("keep me", encoding="utf-8")
-    report = build(example_dir, out)
-    assert (out / "README.md").read_text(encoding="utf-8") == "keep me"
-    assert (out / "index.html").is_file() and not (out / MARKER).exists()
-    assert report.removed == 0 and any("nothing was removed" in w for w in report.warnings)
 
 
 def test_git_folder_in_output_is_left_alone(tmp_path, example_dir):
@@ -316,11 +301,13 @@ def _get(url: str) -> str | None:
 
 def test_serve_previews_and_rebuilds_on_change(tmp_path):
     event = new_event(tmp_path / "event")
+    tmpdir = tmp_path / "tmp"
+    tmpdir.mkdir()
     port = _free_port()
     url = f"http://127.0.0.1:{port}/faq.html"
     code = f"from event_tools.site.build import serve; serve({str(event)!r}, {port}, False)"
-    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT)
+    proc = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, env=dict(os.environ, TMPDIR=str(tmpdir)))
     try:
         deadline = time.monotonic() + 20
         page = None
@@ -337,6 +324,7 @@ def test_serve_previews_and_rebuilds_on_change(tmp_path):
         proc.terminate()
         proc.wait(timeout=10)
     assert not (event / "docs").exists()  # the preview never writes into the event
+    assert list(tmpdir.iterdir()) == []   # nor leaves its temporary folders behind
 
 
 def test_rebuild_after_change_writes_only_that_page(tmp_path):

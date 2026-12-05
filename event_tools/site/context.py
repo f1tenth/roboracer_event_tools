@@ -2,9 +2,14 @@
 
 `build_context(event, warnings)` returns one dict of strings, numbers, booleans, lists
 and dicts; the templates turn it into HTML. The logic is ported from `RepositoryUpdater`
-in the old `tools/event_manager.py`. Text written by the event (Markdown settings and
-pages) comes out with its placeholders expanded and is converted by the templates'
-`markdown` filters.
+in the old `tools/event_manager.py`.
+
+What comes from the event is checked here, so the templates never see it unchecked:
+addresses other than http, https and mailto are dropped, images must be files of the
+published folders, and team names stay plain text everywhere. Text written by the event
+in Markdown is passed on as written: the templates' `markdown` filters expand its
+placeholders on the parsed text (`site.placeholders`), never inside code, and always as
+plain text. Each problem becomes a build warning.
 
 Top-level names: site, dates, home, timeline, schedule, resources, registration,
 results, gallery, rules, pages. The builder adds `page` (one entry of `pages`) for
@@ -13,24 +18,28 @@ each page it renders.
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 import subprocess
-from pathlib import Path
+from collections import Counter
+from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 from .. import schedule as sched
 from ..bracket import render as bracket_render
 from ..event import schema
-from ..event.dates import computed_dates
-from ..event.load import Event, UnknownPlaceholder, expand, parse_front_matter, placeholders
+from ..event.dates import computed_dates, date_problems
+from ..event.load import Event, markdown_placeholders, parse_front_matter, placeholders
 from . import markdown
 
 SITE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = SITE_DIR / "templates"
 STATIC_DIR = SITE_DIR / "static"
 TOOLKIT_PAGES_DIR = SITE_DIR / "pages"
-RULES_DIR = SITE_DIR / "rules"
-RULES_FILE = RULES_DIR / "rules_v3.md"
-RULES_STYLE = RULES_DIR / "style.css"
+RULES_DIR = SITE_DIR / "rules"            # the rules submodule; its files are found at call time
+RULES_TEXT = "rules_v3.md"
+RULES_STYLESHEET = "style.css"
 RULES_REPO_URL = "https://github.com/f1tenth/roboracer_rules"
 
 # Heading offsets (PLAN.md, "Heading levels, stated exactly"): event and toolkit pages
@@ -42,6 +51,7 @@ NUMBERED_TOP_LEVEL = 3
 # style.css numbers from h2 (its h1 is the unnumbered title level).
 NUMBERING_SHIFT = NUMBERED_TOP_LEVEL - 2
 NUMBERING_CSS = "assets/css/numbered-headings.css"
+TO_BE_ANNOUNCED = "To be announced"
 
 # Navigation: (section, label, address). A page's section marks its item active.
 NAV = (
@@ -85,38 +95,77 @@ TOOLKIT_MARKDOWN_PAGES = ("multi_car_sim",)
 # by name.
 RESOURCE_PAGE_ORDER = ("competition_rules", "faq")
 
-
-def _get(data, *keys, default=""):
-    for k in keys:
-        if not isinstance(data, dict):
-            return default
-        data = data.get(k)
-    return default if data is None else data
+_PLACEHOLDER_RE = re.compile(r"\{\{\s*(.*?)\s*\}\}")
 
 
 def _text(value) -> str:
     return "" if value is None else str(value).strip()
 
 
-def expand_text(text: str, event: Event, where: str, warnings: list[str]) -> str:
-    """Expand the placeholders; an unknown one is left as it is, with a warning."""
-    protected: dict[str, str] = {}
-    for _ in range(100):
-        try:
-            out = expand(text or "", event)
-            break
-        except UnknownPlaceholder as e:
-            warnings.append(f"{where}: unknown placeholder {{{{ {e.name} }}}} left as it is")
-            pattern = re.compile(r"\{\{\s*" + re.escape(e.name) + r"\s*\}\}")
-            for m in set(pattern.findall(text)):
-                key = f"\x00{len(protected)}\x00"
-                protected[key] = m
-                text = text.replace(m, key)
-    else:  # pragma: no cover - would need 100 different unknown names
-        return text
-    for key, original in protected.items():
-        out = out.replace(key, original)
-    return out
+def _warn(warnings: list[str], message: str) -> None:
+    if message not in warnings:  # a setting used on several pages is reported once
+        warnings.append(message)
+
+
+# ---------------------------------------------------------------------------
+# Checks of what comes from the event
+# ---------------------------------------------------------------------------
+
+def safe_url(value, where: str, warnings: list[str]) -> str:
+    """The address, or "" (with a warning) when its scheme is not http, https or mailto.
+    Addresses without a scheme (relative ones) are kept."""
+    url = _text(value)
+    why = schema.url_scheme_problem(url) if url else None
+    if why:
+        _warn(warnings, f"{where}: the link is left out: {why}")
+        return ""
+    return url
+
+
+def published_image(event: Event, value, where: str, warnings: list[str]) -> str:
+    """The image path, or "" (with a warning) unless it names a regular file of images/
+    or maps/ that is not reached through a symbolic link."""
+    path = _text(value)
+    if not path:
+        return ""
+    why = schema.path_problem(path) or schema.published_path_problem(path)
+    if not why:
+        current = event.dir
+        for part in PurePosixPath(path).parts:
+            current = current / part
+            if current.is_symlink():
+                why = "is a symbolic link, which is never published"
+                break
+        else:
+            try:
+                regular = stat.S_ISREG(os.lstat(current).st_mode)
+            except OSError:
+                regular = False
+            if not regular:
+                why = "was not found"
+    if why:
+        _warn(warnings, f"{where}: the image {path} is left out ({why})")
+        return ""
+    return path
+
+
+def markdown_text(value, where: str, warnings: list[str]) -> str:
+    """Event-written Markdown, as written; unknown placeholders in it become warnings."""
+    text = value if isinstance(value, str) else ""
+    for name in markdown_placeholders(text):
+        if name not in schema.PLACEHOLDERS:
+            _warn(warnings, f"{where}: unknown placeholder {{{{ {name} }}}} left as it is")
+    return text
+
+
+def plain_text(value, values: dict[str, str], where: str, warnings: list[str]) -> str:
+    """Plain text (a title) with its placeholders expanded; unknown ones stay, with a warning."""
+    def repl(m: re.Match) -> str:
+        if m.group(1) in values:
+            return values[m.group(1)]
+        _warn(warnings, f"{where}: unknown placeholder {{{{ {m.group(1)} }}}} left as it is")
+        return m.group(0)
+    return _PLACEHOLDER_RE.sub(repl, _text(value))
 
 
 def shift_headings(css: str, by: int) -> str:
@@ -145,7 +194,8 @@ def rules_version(warnings: list[str]) -> str:
 # Sections
 # ---------------------------------------------------------------------------
 
-def site_context(event: Event) -> dict:
+def site_context(event: Event, warnings: list[str] | None = None) -> dict:
+    warnings = [] if warnings is None else warnings
     s = event.settings
     ev = s.get("event", {})
     values = placeholders(event)
@@ -161,35 +211,48 @@ def site_context(event: Event) -> dict:
         "year": year,
         "race_number": values["race_number"],
         "conference_dates": f"{_text(ev.get('conference_dates'))} {year}".strip(),
-        "conference_url": _text(ev.get("conference_url")),
+        "conference_url": safe_url(ev.get("conference_url"), "event.json: event.conference_url", warnings),
         "venue": {"name": _text(ev.get("venue_name")), "location": _text(ev.get("location")),
-                  "url": _text(ev.get("venue_url"))},
+                  "url": safe_url(ev.get("venue_url"), "event.json: event.venue_url", warnings)},
         "contact_email": contact,
         "domain": _text(ev.get("domain")),
         "nav": [{"section": sec, "label": label, "href": href} for sec, label, href in NAV],
         "social": social,
+        # Values of the placeholders, for the templates' Markdown filters.
+        "placeholders": values,
     }
 
 
 def home_context(event: Event, warnings: list[str]) -> dict:
     s = event.settings
     ev, home, sim = s.get("event", {}), s.get("home", {}), s.get("sim_racing", {})
-    logo = _text(ev.get("conference_logo"))
-    sponsors = [
-        {"name": _text(sp.get("name")), "logo": _text(sp.get("logo")), "url": _text(sp.get("url"))}
-        for sp in home.get("sponsors") or [] if isinstance(sp, dict) and _text(sp.get("logo"))
-    ]
-    organizers = [
-        {k: _text(o.get(k)) for k in ("name", "image", "profile_url", "title", "department",
-                                      "institution")}
-        for o in s.get("organizers") or [] if isinstance(o, dict)
-    ]
+    logo = published_image(event, ev.get("conference_logo"), "event.json: event.conference_logo", warnings)
+    sponsors = []
+    for n, sp in enumerate(home.get("sponsors") or []):
+        if not isinstance(sp, dict):
+            continue
+        where = f"event.json: home.sponsors[{n}]"
+        image = published_image(event, sp.get("logo"), f"{where}.logo", warnings)
+        if image:
+            sponsors.append({"name": _text(sp.get("name")), "logo": image,
+                             "url": safe_url(sp.get("url"), f"{where}.url", warnings)})
+    organizers = []
+    for n, o in enumerate(s.get("organizers") or []):
+        if not isinstance(o, dict):
+            continue
+        where = f"event.json: organizers[{n}]"
+        person = {k: _text(o.get(k)) for k in ("name", "title", "department", "institution")}
+        person["image"] = published_image(event, o.get("image"), f"{where}.image", warnings)
+        person["profile_url"] = safe_url(o.get("profile_url"), f"{where}.profile_url", warnings)
+        organizers.append(person)
+    sim_on = sim.get("enabled") is True
     return {
-        "format_text": expand_text(_text(home.get("format_text")), event, "event.json: home.format_text",
-                                   warnings),
-        "sim": ({"edition": _text(sim.get("edition")), "website_url": _text(sim.get("website_url"))}
-                if sim.get("enabled") is True else None),
-        "logo": {"src": logo, "url": _text(ev.get("conference_url"))} if logo else None,
+        "format_text": markdown_text(home.get("format_text"), "event.json: home.format_text", warnings),
+        "sim": ({"edition": _text(sim.get("edition")),
+                 "website_url": safe_url(sim.get("website_url"), "event.json: sim_racing.website_url",
+                                         warnings)} if sim_on else None),
+        "logo": ({"src": logo, "url": safe_url(ev.get("conference_url"), "event.json: event.conference_url",
+                                              warnings)} if logo else None),
         "sponsors": sponsors,
         # Four organizers per row: a row of photos, then a row of names and titles.
         "organizer_rows": [organizers[i:i + 4] for i in range(0, len(organizers), 4)],
@@ -197,10 +260,13 @@ def home_context(event: Event, warnings: list[str]) -> dict:
 
 
 def _date_cell(computed: str, override: str, time: str = "") -> dict:
-    """A timeline date: the override replaces the computed date, which is shown struck."""
+    """A timeline date: the override replaces the computed date, which is shown struck.
+    With neither, the date is to be announced."""
     def with_time(d: str) -> str:
-        return f"{d}, {time}" if d and time else (d or time)
+        return f"{d}, {time}" if time else d
     override = _text(override)
+    if not (override or computed):
+        return {"struck": "", "text": TO_BE_ANNOUNCED}
     return {"struck": with_time(computed) if override and computed else "",
             "text": with_time(override or computed)}
 
@@ -222,24 +288,28 @@ def _session_links(slides: str, video: str) -> list[dict]:
     return links
 
 
-def timeline_context(event: Event, dates: dict) -> list[dict]:
+def timeline_context(event: Event, dates: dict, warnings: list[str] | None = None) -> list[dict]:
     """Rows of the timeline table, in the order they are shown.
 
     Each row: kind (registration, orientation, competition_day), shaded, date
     ({struck, text}: an overridden computed date is shown struck through), title and
     links (lists of {text, url}; an empty url is plain text).
     """
+    warnings = [] if warnings is None else warnings
     s = event.settings
     reg = s.get("registration", {})
 
     def display(name: str) -> str:
         return dates.get(name, {}).get("display", "")
 
+    def url(section: dict, key: str, where: str) -> str:
+        return safe_url(section.get(key), f"event.json: {where}", warnings)
+
     rows = [{
         "kind": "registration",
         "shaded": True,
         "date": _date_cell(display("registration_open"), reg.get("open_date_override", "")),
-        "title": [{"text": "Registration Opens", "url": _text(reg.get("form_link"))}],
+        "title": [{"text": "Registration Opens", "url": url(reg, "form_link", "registration.form_link")}],
         "links": [],
     }]
 
@@ -251,17 +321,19 @@ def timeline_context(event: Event, dates: dict) -> list[dict]:
             "shaded": shaded,
             "date": _date_cell(display(key), o.get("date_override", ""), time),
             "title": [{"text": _text(o.get("description")) or schema.ORIENTATION_DESCRIPTIONS[key],
-                       "url": _text(o.get("zoom_link"))}],
-            "links": _session_links(_text(o.get("slides_link")), _text(o.get("video_link"))),
+                       "url": url(o, "zoom_link", f"{key}.zoom_link")}],
+            "links": _session_links(url(o, "slides_link", f"{key}.slides_link"),
+                                    url(o, "video_link", f"{key}.video_link")),
         }
 
     rows.append(orientation("orientation_1", True))
-    # Deadlines that share the registration-close row appear only with their form link.
+    # Deadlines that share the registration-close row appear only when the event set a
+    # form for them (unlinked when its address was left out).
     title = [{"text": "Registration Closes", "url": ""}]
     for key, label in (("video_demo_form_link", "Video Demonstration Due"),
                        ("hardware_list_form_link", "Hardware List Due")):
         if _text(reg.get(key)):
-            title.append({"text": label, "url": _text(reg.get(key))})
+            title.append({"text": label, "url": url(reg, key, f"registration.{key}")})
     rows.append({
         "kind": "registration",
         "shaded": False,
@@ -275,12 +347,11 @@ def timeline_context(event: Event, dates: dict) -> list[dict]:
         day = days.get(key, {}) if isinstance(days.get(key), dict) else {}
         if day.get("enabled", True) is False:
             continue
-        date = _text(day.get("date_override")) or display(key)
-        time = _text(day.get("time_display"))
         rows.append({
             "kind": "competition_day",
             "shaded": True,
-            "date": {"struck": "", "text": f"{date}, {time}" if date and time else (date or time)},
+            "date": _date_cell("", _text(day.get("date_override")) or display(key),
+                               _text(day.get("time_display"))),
             "title": [{"text": text, "url": ""}],
             "links": [],
         })
@@ -288,47 +359,112 @@ def timeline_context(event: Event, dates: dict) -> list[dict]:
 
 
 def schedule_context(event: Event, warnings: list[str]) -> dict:
-    """The schedule as Markdown, from schedule.csv and the practice groups.
+    """The Schedule page's content as data: the practice groups and the days.
 
-    The one exception to "templates render": the Schedule page's tables are Markdown
-    made by event_tools.schedule (render_groups_markdown, render_schedule_markdown),
-    which the template then converts like any other Markdown (PLAN.md allows this for
-    this version). Team ids are shown as the team names of teams.json.
+    The one public function for the schedule content (the Event Manager's preview uses
+    it through build_context). It follows event_tools.schedule.render_schedule_markdown
+    and render_groups_markdown, but keeps team names as data, so the template prints
+    them as plain text. Session and Notes, which the organizer writes in schedule.csv,
+    stay Markdown for the template to render. Team ids are shown as the names of
+    teams.json.
+
+    Returns {"groups_id", "groups": [{"label", "teams": [names]}], "time_label",
+    "days": [{"heading", "id", "table": {"show_group", "rows": [{"time", "group",
+    "session", "notes"}]} or None, "bookings": [{"session", "group", "rows": [{"slot",
+    "time", "team"}]}], "all_day": [Markdown]}]}.
     """
     sch = event.settings.get("schedule", {})
     names = event.team_names()
+    ids: Counter = Counter()  # heading ids, counted over the page as Markdown would
+
+    by_group: dict[str, list[str]] = {}
     groups = sch.get("groups") if isinstance(sch.get("groups"), dict) else {}
-    groups_md = sched.render_groups_markdown(groups, names)
+    for key, label in groups.items():
+        if label:
+            by_group.setdefault(str(label), []).append(names.get(key, key))
+    group_list = [{"label": label, "teams": sorted(by_group[label], key=str.lower)}
+                  for label in sorted(by_group, key=sched._group_sort_key)]
+    groups_id = markdown.heading_id("Practice Groups", ids) if group_list else ""
+
     rows = []
     csv_path = event.dir / "schedule.csv"
-    if csv_path.is_file():
+    if csv_path.is_file() and not csv_path.is_symlink():  # a linked file is never read
         try:
             rows = sched.load_schedule_csv(csv_path)
         except (OSError, UnicodeDecodeError, ValueError) as e:
             warnings.append(f"schedule.csv: cannot read ({e}); the schedule is left out")
-    for row in rows:  # booking tables show team names, not ids
-        row.team = names.get(row.team, row.team)
-    days = sch.get("days") if isinstance(sch.get("days"), list) else []
-    schedule_md = sched.render_schedule_markdown(rows, _text(sch.get("timezone_label")) or "ET",
-                                                 days=days)
-    return {"markdown": "\n\n".join(p for p in (groups_md, schedule_md) if p)}
+
+    date_order: list[str] = []
+    labels: dict[str, list[str]] = {}
+    for d in sch.get("days") if isinstance(sch.get("days"), list) else []:
+        if not isinstance(d, dict) or not d.get("date"):
+            continue
+        date, label = str(d["date"]), _text(d.get("label"))
+        if date not in labels:
+            labels[date] = []
+            date_order.append(date)
+        if label and label not in labels[date]:
+            labels[date].append(label)
+    for date in sched._ordered_dates(rows):
+        if date and date not in labels:
+            labels[date] = []
+            date_order.append(date)
+
+    days = []
+    for date in date_order:
+        day_rows = [r for r in rows if r.date == date]
+        blocks = [r for r in day_rows if not r.is_slot and not r.is_all_day]
+        slots = [r for r in day_rows if r.is_slot]
+        heading = sched._day_heading(date)
+        if labels[date]:
+            heading = f"{' & '.join(labels[date])} - {heading}"
+        table = None
+        if blocks:
+            table = {"show_group": any(r.group for r in blocks),
+                     "rows": [{"time": r.time_range, "group": r.group, "session": r.session,
+                               "notes": r.notes} for r in blocks]}
+        keys: list[tuple[str, str]] = []
+        for r in slots:
+            if (r.session, r.group) not in keys:
+                keys.append((r.session, r.group))
+        bookings = [{"session": session, "group": group,
+                     "rows": [{"slot": n, "time": r.time_range, "team": names.get(r.team, r.team)}
+                              for n, r in enumerate((r for r in slots
+                                                     if (r.session, r.group) == (session, group)), 1)]}
+                    for session, group in keys]
+        days.append({"heading": heading, "id": markdown.heading_id(heading, ids), "table": table,
+                     "bookings": bookings,
+                     "all_day": [r.notes or r.session for r in day_rows if r.is_all_day and not r.is_slot]})
+    return {
+        "groups_id": groups_id,
+        "groups": group_list,
+        "time_label": f"Time ({_text(sch.get('timezone_label')) or 'ET'})",
+        "days": days,
+    }
 
 
 def resources_context(event: Event, pages: list[dict], warnings: list[str]) -> dict:
     """The Race Resources list. pages: the event's own pages (`event_pages`)."""
     s = event.settings
     o1, o2 = s.get("orientation_1", {}), s.get("orientation_2", {})
-    o1_slides, o1_video = _text(o1.get("slides_link")), _text(o1.get("video_link"))
-    o2_slides, o2_video = _text(o2.get("slides_link")), _text(o2.get("video_link"))
+
+    def url(section: dict, key: str, where: str) -> str:
+        return safe_url(section.get(key), f"event.json: {where}", warnings)
+
+    o1_slides, o1_video = url(o1, "slides_link", "orientation_1.slides_link"), url(
+        o1, "video_link", "orientation_1.video_link")
+    o2_slides, o2_video = url(o2, "slides_link", "orientation_2.slides_link"), url(
+        o2, "video_link", "orientation_2.video_link")
     if o1_slides and o1_slides == o1_video == o2_slides == o2_video:
         orientation = [{"text": "Orientation Slides and Recordings", "url": o1_slides}]
     else:
-        orientation = [{"text": text, "url": url} for text, url in (
+        orientation = [{"text": text, "url": link} for text, link in (
             ("Orientation 1 Meeting Slides", o1_slides), ("Orientation 1 Recording", o1_video),
             ("Orientation 2 Meeting Slides", o2_slides), ("Orientation 2 Recording", o2_video),
-        ) if url]
-    extra = expand_text(_text(_get(s, "resources", "extra_markdown")), event,
-                        "event.json: resources.extra_markdown", warnings)
+        ) if link]
+    resources = s.get("resources") if isinstance(s.get("resources"), dict) else {}
+    extra = markdown_text(resources.get("extra_markdown"), "event.json: resources.extra_markdown",
+                          warnings).strip()
     return {
         "pages": [{"href": p["file"], "label": p["short_title"]} for p in pages],
         "orientation": orientation,
@@ -344,16 +480,18 @@ def registration_context(event: Event, warnings: list[str]) -> dict:
 
     def form(key: str) -> str:
         # A submission button links to its form only while registration is open.
-        return _text(reg.get(key)) if is_open else ""
+        link = safe_url(reg.get(key), f"event.json: registration.{key}", warnings)
+        return link if is_open else ""
 
     return {
         "is_open": is_open,
         "form_link": form("form_link"),
         "video_link": form("video_demo_form_link"),
         "hardware_list_link": form("hardware_list_form_link"),
-        "fee_note": expand_text(_text(reg.get("fee_note")), event, "event.json: registration.fee_note",
-                                warnings),
-        "sim": ({"edition": _text(sim.get("edition")), "registration_url": _text(sim.get("registration_url"))}
+        "fee_note": markdown_text(reg.get("fee_note"), "event.json: registration.fee_note", warnings).strip(),
+        "sim": ({"edition": _text(sim.get("edition")),
+                 "registration_url": safe_url(sim.get("registration_url"),
+                                              "event.json: sim_racing.registration_url", warnings)}
                 if sim.get("enabled") is True else None),
         "show_participants": reg.get("show_participants") is not False,
         "participants": [
@@ -376,46 +514,52 @@ def results_context(event: Event, warnings: list[str]) -> dict:
     return {
         "show_placeholder": res.get("show_placeholder") is not False,
         "placeholder_text": _text(res.get("placeholder_text")),
-        "intro_text": expand_text(_text(res.get("intro_text")), event, "event.json: results.intro_text",
-                                  warnings),
-        "time_trial_link": _text(res.get("time_trial_sheet_link")),
+        "intro_text": markdown_text(res.get("intro_text"), "event.json: results.intro_text", warnings).strip(),
+        "time_trial_link": safe_url(res.get("time_trial_sheet_link"),
+                                    "event.json: results.time_trial_sheet_link", warnings),
         # Trusted HTML from event_tools.bracket.render, inserted as it is.
         "bracket_html": bracket_html or "",
     }
 
 
-def gallery_context(event: Event) -> dict:
+def gallery_context(event: Event, warnings: list[str] | None = None) -> dict:
+    """The Photos page. Full-size files come from base_url; without one, the items link
+    the published files under images/gallery/ and there is no download of all photos.
+    File names are percent-encoded in every address."""
+    warnings = [] if warnings is None else warnings
     g = event.gallery if isinstance(event.gallery, dict) else {}
-    base = _text(g.get("base_url")).rstrip("/")
-    videos = [
-        {
-            "index": n, "file": v["file"], "duration": _text(v.get("duration")),
-            "size_mb": v.get("size_mb", ""),
-            "url": f"{base}/videos/{v['file']}",
-            "poster": f"images/gallery/video/{v['stem']}_poster.jpg",
-            "preview": f"images/gallery/video/{v['stem']}_preview.mp4",
-        }
-        for n, v in enumerate((x for x in g.get("videos") or []
-                               if isinstance(x, dict) and x.get("file") and x.get("stem")), start=1)
-    ]
-    photos = [
-        {
-            "index": n, "file": p["file"], "w": p.get("w", ""), "h": p.get("h", ""),
-            "size_mb": p.get("size_mb", ""),
-            "view": f"{base}/photos/view/{p['file']}",
-            "original": f"{base}/photos/original/{p['file']}",
-            "thumb": f"images/gallery/thumbs/{p['file']}",
-        }
-        for n, p in enumerate((x for x in g.get("photos") or []
-                               if isinstance(x, dict) and x.get("file")), start=1)
-    ]
+    base = safe_url(g.get("base_url"), "gallery.json: base_url", warnings).rstrip("/")
+
+    def remote(*parts: str) -> str:
+        return "/".join([base, *(quote(p) for p in parts)])
+
+    videos = []
+    for n, v in enumerate((x for x in g.get("videos") or []
+                           if isinstance(x, dict) and x.get("file") and x.get("stem")), start=1):
+        file, stem = str(v["file"]), str(v["stem"])
+        preview = f"images/gallery/video/{quote(stem + '_preview.mp4')}"
+        full = remote("videos", file) if base else preview
+        videos.append({"index": n, "file": file, "duration": _text(v.get("duration")),
+                       "size_mb": v.get("size_mb", ""), "url": full,
+                       "poster": f"images/gallery/video/{quote(stem + '_poster.jpg')}",
+                       "preview": preview})
+    photos = []
+    for n, p in enumerate((x for x in g.get("photos") or [] if isinstance(x, dict) and x.get("file")),
+                          start=1):
+        file = str(p["file"])
+        thumb = f"images/gallery/thumbs/{quote(file)}"
+        photos.append({"index": n, "file": file, "w": p.get("w", ""), "h": p.get("h", ""),
+                       "size_mb": p.get("size_mb", ""),
+                       "view": remote("photos", "view", file) if base else thumb,
+                       "original": remote("photos", "original", file) if base else thumb,
+                       "thumb": thumb})
     zip_ = g.get("zip") if isinstance(g.get("zip"), dict) and g["zip"].get("file") else None
     return {
         "intro": _text(g.get("intro")),
         "alt": _text(g.get("alt")),
         "credit": _text(g.get("credit")),
-        "zip": ({"url": f"{base}/{zip_['file']}", "file": zip_["file"],
-                 "size_mb": zip_.get("size_mb", "")} if zip_ else None),
+        "zip": ({"url": remote(str(zip_["file"])), "file": str(zip_["file"]),
+                 "size_mb": zip_.get("size_mb", "")} if zip_ and base else None),
         "videos": videos,
         "photos": photos,
         "has_items": bool(videos or photos),
@@ -423,10 +567,11 @@ def gallery_context(event: Event) -> dict:
 
 
 def rules_context(warnings: list[str]) -> dict:
+    path = RULES_DIR / RULES_TEXT
     try:
-        text = RULES_FILE.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except OSError:
-        warnings.append(f"rules: {RULES_FILE.name} not found (is the rules submodule checked out?); "
+        warnings.append(f"rules: {RULES_TEXT} not found (is the rules submodule checked out?); "
                         "the Rules page links to the rules repository instead")
         return {"markdown": "", "offset": RULES_HEADING_OFFSET, "version": "",
                 "repo_url": RULES_REPO_URL}
@@ -439,9 +584,9 @@ def rules_context(warnings: list[str]) -> dict:
 def numbering_css(warnings: list[str]) -> str:
     """The rules' numbering stylesheet shifted to the site's heading levels ("" if missing)."""
     try:
-        css = RULES_STYLE.read_text(encoding="utf-8")
+        css = (RULES_DIR / RULES_STYLESHEET).read_text(encoding="utf-8")
     except OSError:
-        warnings.append(f"rules: {RULES_STYLE.name} not found; headings are not numbered")
+        warnings.append(f"rules: {RULES_STYLESHEET} not found; headings are not numbered")
         return ""
     return shift_headings(css, NUMBERING_SHIFT)
 
@@ -459,6 +604,7 @@ def _page(name: str, template: str, title: str, short_title: str, section: str, 
 def event_pages(event: Event, warnings: list[str]) -> list[dict]:
     """The event's own pages, in the order the Race Resources page lists them."""
     reserved = set(schema.TOOLKIT_PAGES) | set(TOOLKIT_MARKDOWN_PAGES)
+    values = placeholders(event)
     pages = []
     for p in event.pages:
         where = f"pages/{p.name}.md"
@@ -467,9 +613,10 @@ def event_pages(event: Event, warnings: list[str]) -> list[dict]:
             continue
         if not re.match(r"^[A-Za-z0-9_-]+$", p.name):
             warnings.append(f"{where}: use only letters, digits, - and _ in page file names")
-        pages.append(_page(p.name, "page.html", p.title, p.short_title, p.section,
+        pages.append(_page(p.name, "page.html", plain_text(p.title, values, where, warnings),
+                           plain_text(p.short_title, values, where, warnings), p.section,
                            numbered_headings=p.numbered_headings, toc=p.toc,
-                           body=expand_text(p.body, event, where, warnings)))
+                           body=markdown_text(p.body, where, warnings)))
     order = {name: n for n, name in enumerate(RESOURCE_PAGE_ORDER)}
     return sorted(pages, key=lambda p: (order.get(p["name"], len(order)), p["name"]))
 
@@ -491,22 +638,22 @@ def build_context(event: Event, warnings: list[str] | None = None) -> dict:
     """Everything the templates need, as plain data. Problems are appended to warnings."""
     warnings = [] if warnings is None else warnings
     dates = computed_dates(event.settings)
-    if not dates:
-        warnings.append("event.json: dates.race_day is not a date; the timeline has no computed dates")
+    for problem in date_problems(event.settings):
+        warnings.append(f"event.json: {problem}; the timeline shows {TO_BE_ANNOUNCED.lower()} instead")
     own_pages = event_pages(event, warnings)
     rules = rules_context(warnings)
     rules["numbering_css"] = numbering_css(warnings)
     rules["numbering_css_href"] = NUMBERING_CSS if rules["numbering_css"] else ""
     return {
-        "site": site_context(event),
+        "site": site_context(event, warnings),
         "dates": dates,
         "home": home_context(event, warnings),
-        "timeline": timeline_context(event, dates),
+        "timeline": timeline_context(event, dates, warnings),
         "schedule": schedule_context(event, warnings),
         "resources": resources_context(event, own_pages, warnings),
         "registration": registration_context(event, warnings),
         "results": results_context(event, warnings),
-        "gallery": gallery_context(event),
+        "gallery": gallery_context(event, warnings),
         "rules": rules,
         "pages": toolkit_pages() + own_pages,
     }
