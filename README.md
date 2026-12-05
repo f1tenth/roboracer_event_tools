@@ -224,6 +224,7 @@ and 5 of the quick start.
 | `event-tools bracket sheet [--out <file>]` | writes the results sheet (`results_sheet.xlsx`) to upload to Google Sheets once |
 | `event-tools bracket freeze` | reads the sheet one last time and stores its results in `bracket.json` |
 | `event-tools bracket export [--out <file>]` | writes the bracket as one self-contained HTML file (default: `bracket.html` in the current folder) |
+| `event-tools bracket serve [--port N] [--host H] [--no-browser]` | shows the full-screen bracket at <http://127.0.0.1:8000>, where it can read the live results sheet (a `bracket.html` opened as a file cannot); `--host 0.0.0.0` lets phones on the same network watch |
 | `uv run --group tracks python -m event_tools.tracks.tube_layout [folder] [design.json]` | lays the tubes along a track design ([event_tools/tracks/README.md](event_tools/tracks/README.md)) |
 
 Every `event-tools` command except `new` and `convert` takes the event folder as an

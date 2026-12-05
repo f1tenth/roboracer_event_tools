@@ -81,6 +81,8 @@ var RRBracket = (function () {
   var SIDE = { W: 'Winners', L: 'Losers', LF: 'Losers final', GF: 'Grand final' };
   var MEDALS = ['🥇', '🥈', '🥉'];
   var MIN_REFRESH = 15, MAX_REFRESH = 3600, DEFAULT_REFRESH = 60, FETCH_TIMEOUT_MS = 20000;
+  var FILE_TEXT = 'Live results cannot be read by a page opened as a file. Run "event-tools bracket serve" and open the address it prints.';
+  var FILE_HTML = 'Live results cannot be read by a page opened as a file. Run <code class="rrb-code">event-tools bracket serve</code> and open the address it prints.';
   var PAGE_TABS = [['bracket', 'Bracket'], ['schedule', 'Schedule'], ['standings', 'Standings']];
   var EMBED_TABS = [['bracket', 'Bracket'], ['schedule', 'Schedule']];
   var count = 0;
@@ -515,7 +517,11 @@ var RRBracket = (function () {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        reject(err && err.name === 'TypeError' ? new Error('The sheet could not be fetched (offline, blocked, or not shared publicly).') : err);
+        if (err && err.name === 'TypeError') {
+          var e = new Error('The sheet could not be fetched (offline, blocked, or not shared publicly).');
+          e.network = true;
+          reject(e);
+        } else reject(err);
       });
     });
   }
@@ -577,6 +583,7 @@ var RRBracket = (function () {
     function liveNote() {
       if (!liveActive()) return '';
       if (live.error && live.lastFail && (!live.lastOk || live.lastFail > live.lastOk)) {
+        if (live.fileBlocked) return '<span class="rrb-note" data-rrb-live="file">' + FILE_HTML + '</span>';
         return '<span class="rrb-note rrb-quiet-warn" data-rrb-live="failed">Could not update' +
           (live.lastOk ? ' · last update ' + esc(clockOf(live.lastOk)) : '') + '</span>';
       }
@@ -606,7 +613,7 @@ var RRBracket = (function () {
         items.push('<li class="rrb-li">Sheet: <span class="rrb-url">' + esc(live.url) + '</span></li>');
         if (live.lastOk) items.push('<li class="rrb-li">Last good read ' + esc(clockOf(live.lastOk)) + (live.good ? ': ' + live.good.counted + ' heat' + (live.good.counted === 1 ? '' : 's') + ' counted' : '') + '.</li>');
         else if (!live.error) items.push('<li class="rrb-li">Not read yet.</li>');
-        if (live.error) items.push('<li class="rrb-li rrb-bad" data-rrb-check="error">' + (rep && rep.mismatch ? 'Code mismatch. ' : 'Read failed. ') + esc(live.error) + (live.lastFail ? ' (' + esc(clockOf(live.lastFail)) + ')' : '') + '</li>');
+        if (live.error) items.push('<li class="rrb-li rrb-bad" data-rrb-check="error">' + (rep && rep.mismatch ? 'Code mismatch. ' : 'Read failed. ') + (live.fileBlocked ? FILE_HTML : esc(live.error)) + (live.lastFail ? ' (' + esc(clockOf(live.lastFail)) + ')' : '') + '</li>');
         if (rep && !rep.error && !rep.dropped.length) items.push('<li class="rrb-li">Every filled-in row counted.</li>');
       }
       var drops = rep && liveActive() ? rep.dropped : [];
@@ -1016,7 +1023,9 @@ var RRBracket = (function () {
         applySheet(text);
       }).catch(function (err) {
         if (gen !== live.gen) return;
-        live.error = err && err.message ? err.message : 'The sheet could not be read.';
+        /* A page opened as a file has origin null, and Google does not answer such a page. */
+        live.fileBlocked = !!(err && err.network) && String(window.location.protocol) === 'file:';
+        live.error = live.fileBlocked ? FILE_TEXT : (err && err.message ? err.message : 'The sheet could not be read.');
         live.lastFail = new Date();
       }).then(function () {
         if (!alive || gen !== live.gen) return;

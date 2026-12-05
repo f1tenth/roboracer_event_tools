@@ -111,6 +111,12 @@ def cmd_bracket_freeze(args) -> int:
     return EXIT_OK
 
 
+def cmd_bracket_serve(args) -> int:
+    from .bracket.serve import run
+    run(_event_dir(args), port=args.port, host=args.host, open_browser=not args.no_browser)
+    return EXIT_OK
+
+
 def cmd_bracket_export(args) -> int:
     from .bracket.render import export
     folder = _event_dir(args)
@@ -162,8 +168,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     add("check", cmd_check, "validate the event folder and report problems")
 
-    p = sub.add_parser("bracket", help="results sheet, freeze and export of the bracket",
-                       description="results sheet, freeze and export of the bracket")
+    p = sub.add_parser("bracket", help="results sheet, freeze, export and serving of the bracket",
+                       description="results sheet, freeze, export and serving of the bracket")
     bsub = p.add_subparsers(dest="bracket_command", metavar="<bracket command>", title="commands")
     bsub.required = True
 
@@ -178,6 +184,13 @@ def build_parser() -> argparse.ArgumentParser:
     badd("freeze", cmd_bracket_freeze, "save the sheet's results into bracket.json")
     q = badd("export", cmd_bracket_export, "write the bracket as one self-contained HTML file")
     q.add_argument("--out", metavar="FILE", help="where to write it (default: bracket.html in the current directory)")
+    q = badd("serve", cmd_bracket_serve,
+             "show the full-screen bracket at a local web address, where it can read the live sheet")
+    q.add_argument("--port", type=int, default=8000, help="port (default: 8000)")
+    q.add_argument("--host", default="127.0.0.1",
+                   help="address to listen on (default: 127.0.0.1, this computer only; "
+                        "0.0.0.0 lets phones on the same network watch)")
+    q.add_argument("--no-browser", action="store_true", help="do not open the browser")
 
     return parser
 

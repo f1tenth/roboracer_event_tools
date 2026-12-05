@@ -283,3 +283,48 @@ or after freezing.
 
 **Unfreeze** in the Bracket section makes the pages read the sheet again (after a build
 and a push).
+
+## A race without a website (class races)
+
+The bracket works on its own, for a race with no event site such as a class race. The
+commands below take the race's folder as their last argument; run them from the toolkit
+folder with `uv run` in front (`uv run event-tools bracket serve ~/race3`), or from
+anywhere with `uv run --project <toolkit folder> event-tools ...`.
+
+1. **The folder** holds two files. `teams.json` lists the teams; an id is fixed once
+   (seeds and results use it) and may simply be the lower-case name:
+
+   ```json
+   {"teams": [
+     {"id": "team 1", "name": "Team 1"},
+     {"id": "team 2", "name": "Team 2"}
+   ]}
+   ```
+
+   `bracket.json` can start as `{}`. `event-tools check <folder>` warns that there is no
+   `event.json`; that is expected.
+2. **Set up the bracket**: `event-tools manage <folder>` opens the Event Manager, whose
+   Bracket section works on such a folder: seeds (best first), format, structure and
+   timing, as in [Set up the bracket](#1-set-up-the-bracket).
+3. **The results sheet**: `event-tools bracket sheet <folder>` writes
+   `results_sheet.xlsx` into the folder. Upload it and share it as in
+   [Put it on Google Sheets](#3-put-it-on-google-sheets): General access **Anyone with
+   the link**, role **Viewer**, and the officials as editors. Paste the Results tab's
+   address into the Bracket section's **Sheet link**, **Save the link**, and **Check the
+   sheet**.
+4. **The screen**: on the laptop that drives the screen, run
+   `event-tools bracket serve <folder>`. It opens the bracket at
+   <http://127.0.0.1:8000/>; press F11 for full screen and leave the command running
+   (Ctrl+C stops it). The page reads the sheet about once a minute, and shows changes to
+   `bracket.json` on reload. Do not use a `bracket.html` opened as a file for live
+   results: such a page cannot read the sheet, and says "Live results cannot be read by
+   a page opened as a file. Run `event-tools bracket serve` and open the address it
+   prints." With `--host 0.0.0.0`, phones on the same network can watch too, at the
+   network address the command prints; anyone on that network can then see the page.
+   Add `?check` to the address for the [check view](#the-check-view-check).
+5. **During the races** the officials type each heat into the sheet, as in
+   [During the races](#during-the-races-filling-in-the-sheet) and on
+   [officials.md](officials.md).
+6. **Afterwards**: `event-tools bracket freeze <folder>` stores the sheet's results in
+   `bracket.json`, and `event-tools bracket export <folder> --out results.html` writes the
+   final bracket as one file to keep or send.
