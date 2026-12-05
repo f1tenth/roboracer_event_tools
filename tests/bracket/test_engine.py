@@ -15,15 +15,18 @@ CASES = [
     "iros_structure_is_generated_text", "iros_nine_places", "h2h_two_way", "h2h_three_way",
     "h2h_level_then_wins", "h2h_level_then_seconds", "h2h_level_then_seed_then_slot",
     "non_entrant_results_cleared", "class_preset_14_teams", "structure_code", "csv_parser",
-    "csv_url", "read_sheet", "to_state",
+    "csv_url", "read_sheet", "to_state", "generate_valid_7_and_8_cars", "read_sheet_sheet_names",
+    "stored_heats_vetted_one_by_one", "read_sheet_last_valid_row_wins", "read_sheet_header_rules",
+    "read_sheet_html_answer", "refresh_clamped", "schedule_break_inside_series", "parser_awkward",
+    "prototype_named_ids",
 ]
 
 
 def test_every_case_ran(engine_run):
     assert sorted(engine_run["cases"]) == sorted(CASES)
-    # 2 to 24 teams in both modes, 2 to 16 teams with 2, 3, 5 and 6 cars, the class preset,
-    # and one structure with non-ASCII seed ids.
-    assert len(engine_run["structures"]) == 23 * 2 + 15 * 4 + 1 + 1
+    # 2 to 32 teams in both modes, 2 to 16 teams with 2, 3, 5 and 6 cars, 2 to 24 teams with
+    # 7 and 8 cars in both modes, the class preset, and one structure with non-ASCII seed ids.
+    assert len(engine_run["structures"]) == 31 * 2 + 15 * 4 + 23 * 2 * 2 + 1 + 1
 
 
 @pytest.mark.parametrize("name", CASES)

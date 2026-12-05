@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   var F = window.FIXTURES || {};
-  var cases = {}, structures = [], csvUrls = [];
+  var cases = {}, structures = [], csvUrls = [], awkward = [];
 
   function fail(msg) { throw new Error(msg); }
   function assert(c, msg) { if (!c) fail(msg); }
@@ -15,7 +15,7 @@
   /* Same value, whatever the order of object keys. */
   function canon(v) {
     if (Array.isArray(v)) return v.map(canon);
-    if (v && typeof v === 'object') { var o = {}; Object.keys(v).sort().forEach(function (k) { o[k] = canon(v[k]); }); return o; }
+    if (v && typeof v === 'object') { var o = Object.create(null); Object.keys(v).sort().forEach(function (k) { o[k] = canon(v[k]); }); return o; }
     return v;
   }
   function assertSame(a, b, msg) { assertEq(canon(a), canon(b), msg); }
@@ -73,15 +73,22 @@
     return { races: races, res: res };
   }
 
-  /* ---------- generation and validation, 2 to 24 teams ---------- */
+  /* ---------- generation and validation, 2 to 32 teams ---------- */
   ['topup', 'bye'].forEach(function (uneven) {
     check('generate_valid_' + uneven, function () {
-      for (var n = 2; n <= 24; n++) checkBracket(n, fmt({ uneven: uneven }), n + ' teams ' + uneven);
+      for (var n = 2; n <= 32; n++) checkBracket(n, fmt({ uneven: uneven }), n + ' teams ' + uneven);
     });
   });
   check('generate_valid_other_car_counts', function () {
     [2, 3, 5, 6].forEach(function (cars) {
       for (var n = 2; n <= 16; n++) checkBracket(n, fmt({ cars: cars, points: [5, 3, 2, 1, 0, 0] }), n + ' teams, ' + cars + ' cars');
+    });
+  });
+  check('generate_valid_7_and_8_cars', function () {
+    [7, 8].forEach(function (cars) {
+      ['topup', 'bye'].forEach(function (uneven) {
+        for (var n = 2; n <= 24; n++) checkBracket(n, fmt({ cars: cars, uneven: uneven, points: [8, 6, 5, 4, 3, 2, 1, 0] }), n + ' teams, ' + cars + ' cars ' + uneven);
+      });
     });
   });
   check('seed_order_simulation_ranks_by_seed', function () {
@@ -239,8 +246,18 @@
       'https://docs.google.com/spreadsheets/d/e/2PACX-abc/pubhtml?gid=9&single=true',
       'https://docs.google.com/spreadsheets/d/e/2PACX-abc/pub?output=csv',
       'http://127.0.0.1:8000/sheet.csv',
-      '  https://example.org/results.csv  '
+      '  https://example.org/results.csv  ',
+      'https://docs.google.com/spreadsheets/u/1/d/AbC_12-x/edit#gid=8',
+      'https://docs.google.com/spreadsheets/u/0/d/AbC_12-x/edit?usp=sharing',
+      'https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml',
+      'https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml?gid=3&single=true',
+      'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3'
     ].forEach(function (u) { csvUrls.push([u, RRBracket.csvUrl(u)]); });
+    assertEq(csvUrls[8][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=8', 'u/1 share link');
+    assertEq(csvUrls[9][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=0', 'u/0 share link');
+    assertEq(csvUrls[10][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=0&single=true', 'pubhtml link');
+    assertEq(csvUrls[11][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3&single=true', 'pubhtml link with gid');
+    assertEq(csvUrls[12][1], csvUrls[12][0], 'pub CSV address unchanged');
     assertEq(csvUrls[0][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=0', 'share link');
     assertEq(csvUrls[1][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=123456', 'share link with gid');
     assertEq(csvUrls[3][1], csvUrls[3][0], 'export address unchanged');
@@ -265,9 +282,9 @@
     assertEq(rep.error, null, 'error');
     assertEq(rep.counted, 2, 'counted');
     assertEq(Object.keys(rep.results).sort(), ['A', 'B'], 'races counted');
-    assertEq(rep.dropped.map(function (d) { return d.row; }), [5, 6, 7, 8, 9, 10, 11, 13], 'dropped rows');
+    assertEq(rep.dropped.map(function (d) { return d.row; }), [2, 5, 6, 7, 8, 10, 11, 13], 'dropped rows');
     var reasons = rep.dropped.map(function (d) { return d.reason; }).join(' | ');
-    ['is not in race C', 'not known yet', 'no race Z', 'heats 1 to 4', 'already on row 2', 'is not a team', 'named twice', 'Not complete'].forEach(function (w) {
+    ['is not in race C', 'not known yet', 'no race Z', 'heats 1 to 4', 'Replaced by row 9', 'is not a team', 'named twice', 'Not complete'].forEach(function (w) {
       assert(reasons.indexOf(w) >= 0, 'no reason mentioning "' + w + '" in: ' + reasons);
     });
     var wrong = RRBracket.readSheet(csv.replace('bracket:' + ctx.code, 'bracket:00000000'), ctx);
@@ -296,5 +313,165 @@
     assertEq(src.refresh, 15, 'refresh never below 15 s');
   });
 
-  document.getElementById('results').textContent = JSON.stringify({ cases: cases, structures: structures, csvUrls: csvUrls });
+
+  /* ---------- review fixes ---------- */
+  function irosCtx(extra) {
+    var s = irosState(), races = RRCore.parseText(s.b.structure).races;
+    var ctx = { races: races, teams: s.teams, format: s.b.format, order: RRCore.defaultOrder(races), code: RRCore.structureCode(races, s.b.seeds) };
+    Object.keys(extra || {}).forEach(function (k) { ctx[k] = extra[k]; });
+    return { s: s, ctx: ctx, head: 'Race,Shown as,Heat,1st,2nd,3rd,4th,bracket:' + ctx.code + '\n' };
+  }
+  function rowsOf(s, rids) {
+    var out = '';
+    rids.forEach(function (rid) {
+      s.b.results[rid].forEach(function (heat, h) { out += rid + ',,' + (h + 1) + ',' + heat.map(function (id) { return s.names[id]; }).join(',') + '\n'; });
+    });
+    return out;
+  }
+
+  /* 1. Names are bound when the sheet is written: the stored mapping comes first. */
+  check('read_sheet_sheet_names', function () {
+    var x = irosCtx({ sheetNames: { 'Old Fireball': 'fireball', 'CarBonara': 'fireball', 'Fireball': 'carbonara', 'Ghost': 'nobody' } });
+    var csv = x.head + 'A,,1,Fireball,Old Fireball,Mountaineers 2,UNICS\n' + 'B,,1,Slip Stream,Mountaineers 1,Tartan Racing,Ghost\n';
+    var rep = RRBracket.readSheet(csv, x.ctx);
+    assertEq(rep.error, null, 'error');
+    assertSame(rep.results.A, [{ carbonara: 1, fireball: 2, 'mountaineers 2': 3, unics: 4 }], 'race A through the stored names');
+    assertEq(rep.dropped.map(function (d) { return d.row; }), [3], 'a stored name pointing at no team of this bracket');
+  });
+
+  /* 2. Stored results are vetted heat by heat. */
+  check('stored_heats_vetted_one_by_one', function () {
+    /* Grand final heat 4 names a team that is not in the final: only that heat is ignored. */
+    var b = JSON.parse(JSON.stringify(F.bracket));
+    b.results.J[3] = ['carbonara', 'fireball', 'mountaineers 1', 'slip stream'];
+    var D = RRBracket.derive(RRBracket.toState({ bracket: b, teams: F.teams }));
+    assertEq(D.res.cleared, [], 'nothing cleared by the engine');
+    assertEq(D.ignored.map(function (x) { return [x.race, x.heat]; }), [['J', 4]], 'ignored heats');
+    assert(/"Slip Stream" is not in race J/.test(D.ignored[0].reason), D.ignored[0].reason);
+    assertEq(D.res.info.J.heats.map(function (h) { return h.complete; }), [true, true, true, false], 'grand final heats');
+    assertEq(D.res.info.J.status, 'partial', 'grand final status');
+    assertEq(D.res.info.I.status, 'done', 'losers final untouched');
+    assertEq(D.res.classification.slice(4).map(function (c) { return c.team; }), ['mountaineers 2', 'tartan racing', 'slip stream', 'unics', 'boiler autonomy'], 'places 5 to 9');
+    /* A bad heat early on: the races that do not depend on it keep their results. */
+    b = JSON.parse(JSON.stringify(F.bracket));
+    b.results.C = [['fireball', 'mountaineers 1', 'mountaineers 2', 'tartan racing', 'unics']];
+    D = RRBracket.derive(RRBracket.toState({ bracket: b, teams: F.teams }));
+    assertEq(D.ignored[0].race + D.ignored[0].heat, 'C1', 'first ignored heat');
+    assertEq([D.res.info.A.status, D.res.info.B.status, D.res.info.C.status, D.res.info.D.status], ['done', 'done', 'ready', 'waiting'], 'statuses');
+    /* A heat listing fewer cars than the race has, or a team twice, is ignored too. */
+    b = JSON.parse(JSON.stringify(F.bracket));
+    b.results.I[1] = ['team 3', 'tartan racing', 'slip stream'];
+    b.results.I[2] = ['team 3', 'team 3', 'tartan racing', 'slip stream'];
+    D = RRBracket.derive(RRBracket.toState({ bracket: b, teams: F.teams }));
+    assertEq(D.ignored.filter(function (x) { return x.race === 'I'; }).map(function (x) { return x.race + x.heat; }).sort(), ['I2', 'I3'], 'short and doubled heats');
+    assertEq(D.ignored.filter(function (x) { return x.race === 'J'; }).length, 4, 'the grand final waits for the losers final');
+    assertEq(D.res.info.I.heats.map(function (h) { return h.complete; }), [true, false, false, true], 'losers final heats');
+  });
+
+  /* 3. The last row that passes every check wins. */
+  check('read_sheet_last_valid_row_wins', function () {
+    var x = irosCtx();
+    var csv = x.head + rowsOf(x.s, ['A', 'B']) +
+      'C,,1,Fireball,Mountaineers 1,UNICS,Tartan Racing\n' +                    /* row 4: UNICS is not in C */
+      'C,,1,Fireball,Mountaineers 1,Mountaineers 2,Tartan Racing\n' +           /* row 5: the correction */
+      'D,,1,Nobody,Mountaineers 2,Slip Stream,Team 3\n' +                       /* row 6: invalid first copy */
+      'D,,1,CarBonara,Mountaineers 2,Slip Stream,Team 3\n' +                    /* row 7: counts */
+      'G,,1,Team 3,Tartan Racing,UNICS,Boiler Autonomy\n' +                     /* row 8: replaced */
+      'G,,1,Team 3,Tartan Racing,Boiler Autonomy,UNICS\n';                      /* row 9: wins */
+    var rep = RRBracket.readSheet(csv, x.ctx);
+    assertEq(rep.error, null, 'error');
+    assertSame(rep.results.C, [{ fireball: 1, 'mountaineers 1': 2, 'mountaineers 2': 3, 'tartan racing': 4 }], 'race C from the correction');
+    assertSame(rep.results.D[0].carbonara, 1, 'race D from the second copy');
+    assertSame(rep.results.G, [{ 'team 3': 1, 'tartan racing': 2, 'boiler autonomy': 3, unics: 4 }], 'race G from the last row');
+    var why = {};
+    rep.dropped.forEach(function (d) { why[d.row] = d.reason; });
+    assertEq(Object.keys(why).sort(), ['4', '6', '8'], 'dropped rows');
+    assert(/is not in race C/.test(why[4]), why[4]);
+    assert(/is not a team/.test(why[6]), why[6]);
+    assertEq(why[8], 'Replaced by row 9.', 'replaced row');
+  });
+
+  /* 8. The header row and reads that must fail. */
+  check('read_sheet_header_rules', function () {
+    var x = irosCtx();
+    var lone = 'Race\n,\n' + x.head + 'A,,1,CarBonara,Fireball,Mountaineers 2,UNICS\n';
+    var rep = RRBracket.readSheet(lone, x.ctx);
+    assertEq(rep.error, null, 'a lone "Race" cell above the header');
+    assertEq(rep.counted, 1, 'counted under the real header');
+    var broken = x.head.replace('4th', 'Fourth') + 'A,,1,CarBonara,Fireball,Mountaineers 2,UNICS\n';
+    rep = RRBracket.readSheet(broken, x.ctx);
+    assert(rep.error && /4th/.test(rep.error), 'a missing place column fails the read: ' + rep.error);
+    var none = x.head + 'A,,1,Nobody,Fireball,Mountaineers 2,UNICS\nB,,1,Slip Stream,,,\n';
+    rep = RRBracket.readSheet(none, x.ctx);
+    assert(rep.error && /none of the 2 filled-in rows/i.test(rep.error), 'filled-in rows and none counts: ' + rep.error);
+    assertEq(rep.dropped.length, 2, 'the dropped rows are still listed');
+    var empty = x.head + 'A,"Race 1, Winners round 1",1,,,,\nB,,1,,,,\n';
+    rep = RRBracket.readSheet(empty, x.ctx);
+    assertEq([rep.error, rep.counted, rep.dropped.length], [null, 0, 0], 'an empty sheet is a normal read');
+  });
+
+  /* 11. An HTML answer is called what it is. */
+  check('read_sheet_html_answer', function () {
+    var x = irosCtx();
+    var rep = RRBracket.readSheet('<!DOCTYPE html><html><head><title>Sign in</title></head><body>Race Heat 1st</body></html>', x.ctx);
+    assert(rep.error && /HTML/.test(rep.error) && !/shared/.test(rep.error), 'error: ' + rep.error);
+  });
+
+  /* 5. refresh_seconds is clamped to 15..3600. */
+  check('refresh_clamped', function () {
+    function r(v) { return RRBracket.toState({ bracket: { seeds: [], results_source: { csv_url: 'x', refresh_seconds: v } } }).source.refresh; }
+    assertEq([r(1e12), r(3601), r(3600), r(60), r(5), r('abc'), r(null), r(-3), r(Infinity)], [3600, 3600, 3600, 60, 15, 60, 60, 60, 60], 'refresh');
+  });
+
+  /* 6. A break after a heat inside a series stays there. */
+  check('schedule_break_inside_series', function () {
+    var races = RRCore.parseText(F.bracket.structure).races, order = RRCore.defaultOrder(races);
+    var sc = RRCore.schedule(races, order, { start: '10:00', raceMin: 15, heatMin: 15, breaks: [{ after: 10, min: 60, label: 'Lunch' }, { after: 2, min: 5, label: 'Reset' }] });
+    var byId = {}, brk = {};
+    sc.items.forEach(function (it) { if (it.type === 'race') byId[it.id] = it; else brk[it.label] = it; });
+    function hhmm(m) { return RRCore.fmtTime(m, '24'); }
+    assertEq(byId.I.starts.map(hhmm), ['12:05', '12:20', '13:35', '13:50'], 'losers final heats');
+    assertEq([hhmm(brk.Lunch.start), hhmm(brk.Lunch.end), brk.Lunch.after], ['12:35', '13:35', 10], 'lunch');
+    assertEq([hhmm(brk.Reset.start), brk.Reset.after], ['10:30', 2], 'break after a single race');
+    assertEq([hhmm(byId.I.start), hhmm(byId.I.end), hhmm(byId.J.start)], ['12:05', '14:05', '14:05'], 'series start and end');
+    assertEq(byId.B.starts.map(hhmm), ['10:15'], 'single race starts');
+    assertEq([sc.races, hhmm(sc.end)], [16, '15:05'], 'totals');
+  });
+
+  /* 9. One ASCII grammar in both parsers: the shared awkward inputs. */
+  check('parser_awkward', function () {
+    var A = F.awkward;
+    A.texts.forEach(function (t) {
+      var p = RRCore.parseText(t);
+      awkward.push({ errors: p.errors, canonical: RRCore.toText(p.races), code: RRCore.structureCode(t, A.seeds) });
+    });
+    assertEq(awkward[1].canonical, awkward[0].canonical, 'byte-order mark and CRLF');
+    assertEq(awkward[2].canonical, awkward[0].canonical, 'bare carriage return');
+    assertEq(awkward[1].errors.concat(awkward[2].errors), [], 'no errors for line endings');
+    assert(/U\+2028/.test(awkward[11].errors.join(' ')), 'U+2028 inside a line: ' + awkward[11].errors.join(' '));
+    assertEq(awkward[13].errors, [], 'U+2028 inside a comment');
+    assert(/U\+017F/.test(awkward[6].errors.join(' ')), 'long s as an id: ' + awkward[6].errors.join(' '));
+  });
+
+  /* 10. Ids that are names of built-in object properties. */
+  check('prototype_named_ids', function () {
+    var teams = ['constructor', '__proto__', 'toString', 'hasOwnProperty'].map(function (id) { return { id: id, name: 'Team ' + id, score: '' }; });
+    var races = RRCore.parseText('A GF x2: #1 #2 #3 #4').races;
+    var results = JSON.parse('{"A": [{"__proto__": 1, "constructor": 2, "toString": 3, "hasOwnProperty": 4}, {}]}');
+    var res = RRCore.resolve(races, teams, results, fmt(), ['A']);
+    assertEq(res.info.A.heats.map(function (h) { return h.complete; }), [true, false], 'heat completeness');
+    assertEq(res.info.A.status, 'partial', 'status');
+    assertEq(res.info.A.standings.map(function (r) { return [r.team, r.pts]; }), [['__proto__', 3], ['constructor', 2], ['toString', 1], ['hasOwnProperty', 0]], 'standings');
+    var st = RRBracket.toState({ bracket: { seeds: teams.map(function (t) { return t.id; }), structure: 'A GF x2: #1 #2 #3 #4', results: { A: [['__proto__', 'constructor', 'toString', 'hasOwnProperty'], []] } }, teams: teams });
+    var D = RRBracket.derive(st);
+    assertEq(D.ignored, [], 'ignored');
+    assertSame(RRBracket.fileResults(D), { A: [['__proto__', 'constructor', 'toString', 'hasOwnProperty'], []] }, 'file results');
+    var code = RRCore.structureCode(races, teams.map(function (t) { return t.id; }));
+    var rep = RRBracket.readSheet('Race,Heat,1st,2nd,3rd,4th,bracket:' + code + '\nA,2,Team toString,Team __proto__,Team constructor,Team hasOwnProperty\n',
+      { races: races, teams: teams, format: fmt(), order: ['A'], code: code });
+    assertEq([rep.error, rep.counted], [null, 1], 'sheet read');
+    assertSame(rep.results.A[1], JSON.parse('{"toString": 1, "__proto__": 2, "constructor": 3, "hasOwnProperty": 4}'), 'sheet heat');
+  });
+
+  document.getElementById('results').textContent = JSON.stringify({ cases: cases, structures: structures, csvUrls: csvUrls, awkward: awkward });
 })();

@@ -15,11 +15,26 @@
  * points, the one that finished ahead of the others of that group in more completed heats
  * ranks higher; then most heat wins, most second places, better seed, slot.
  *
+ * Breaks are placed after the heat they name, also inside a multi-heat race, and the heats
+ * after a break start when it ends; each race item of schedule() lists its heats' start times
+ * in `starts`, and each break item names the heat it follows in `after`. (The draft moved such
+ * a break to the end of the series.) These two are the only changes to the draft's logic.
+ *
+ * The text form is read with one ASCII grammar (letters, digits, spaces, tabs, "#", ",", ":"),
+ * after dropping a byte-order mark and turning \r\n and \r into \n; any other character outside
+ * a "//" comment is an error. event_tools/bracket/structure.py reads it the same way.
+ *
  * structureCode(text, seedIds) is the short code a results sheet carries; event_tools/bracket/
  * structure.py computes the same code in Python. Keep the two in step.
+ *
+ * Maps keyed by team or race ids have no prototype, so an id such as "constructor" or
+ * "__proto__" is an ordinary key.
  */
 var RRCore = (function () {
   'use strict';
+
+  function dict() { return Object.create(null); }
+  function has(o, k) { return o != null && Object.prototype.hasOwnProperty.call(o, k); }
 
   var DEFAULT_FORMAT = { cars: 4, uneven: 'topup', lfHeats: 4, gfHeats: 4, points: [3, 2, 1, 0] };
 
@@ -186,14 +201,14 @@ var RRCore = (function () {
   }
 
   function index(races) {
-    var m = {};
+    var m = dict();
     races.forEach(function (r) { m[r.id] = r; });
     return m;
   }
 
   /* Stable topological order. Returns null when the structure has a cycle or a dangling source. */
   function topo(races) {
-    var done = {}, out = [], left = races.slice();
+    var done = dict(), out = [], left = races.slice();
     while (left.length) {
       var next = [], progressed = false;
       for (var i = 0; i < left.length; i++) {
@@ -213,7 +228,7 @@ var RRCore = (function () {
     var W = races.filter(function (r) { return r.side === 'W'; });
     var L = races.filter(function (r) { return r.side === 'L'; });
     var tail = races.filter(function (r) { return r.side !== 'W' && r.side !== 'L'; });
-    var done = {}, order = [], li = 0;
+    var done = dict(), order = [], li = 0;
     function ready(r) { return r.slots.every(function (s) { return s.seed != null || done[s.from]; }); }
     function push(r) { order.push(r.id); done[r.id] = true; }
     W.forEach(function (w) {
@@ -232,7 +247,7 @@ var RRCore = (function () {
 
   function validOrder(order, races) {
     if (!Array.isArray(order) || order.length !== races.length) return false;
-    var byId = index(races), seen = {};
+    var byId = index(races), seen = dict();
     for (var i = 0; i < order.length; i++) {
       var r = byId[order[i]];
       if (!r || seen[r.id]) return false;
@@ -253,16 +268,44 @@ var RRCore = (function () {
     }).join('\n');
   }
 
+  /* The text with a leading byte-order mark dropped and every line ending turned into \n. */
+  function normText(text) {
+    var s = text == null ? '' : String(text);
+    if (s.charCodeAt(0) === 0xFEFF) s = s.slice(1);
+    return s.replace(/\r\n?/g, '\n');
+  }
+
+  /* "U+XXXX" of the first character outside tab and printable ASCII, or null. */
+  function badChar(line) {
+    for (var i = 0; i < line.length; i++) {
+      var c = line.charCodeAt(i);
+      if (c === 9 || (c >= 32 && c <= 126)) continue;
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < line.length) {
+        var d = line.charCodeAt(i + 1);
+        if (d >= 0xDC00 && d <= 0xDFFF) c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
+      }
+      var hx = c.toString(16).toUpperCase();
+      while (hx.length < 4) hx = '0' + hx;
+      return 'U+' + hx;
+    }
+    return null;
+  }
+
+  var LINE_RE = /^([A-Za-z]+)[ \t]+(LF|GF|W|L)([0-9]{1,4})?(?:[ \t]+x[ \t]*([0-9]{1,4}))?[ \t]*:[ \t]*(.+)$/i;
+  var SEED_RE = /^#([0-9]{1,4})$/, FROM_RE = /^([A-Za-z]+)([0-9]{1,4})$/;
+
   function parseText(text) {
     var races = [], errors = [];
-    String(text || '').split(/\r?\n/).forEach(function (raw, ln) {
-      var line = raw.replace(/\/\/.*$/, '').trim();
+    normText(text).split('\n').forEach(function (raw, ln) {
+      var line = raw.replace(/\/\/[^\n]*$/, '').replace(/^[ \t]+|[ \t]+$/g, '');
       if (!line) return;
-      var m = /^([A-Za-z]+)\s+(LF|GF|W|L)(\d+)?(?:\s+x\s*(\d+))?\s*:\s*(.+)$/i.exec(line);
+      var bad = badChar(line);
+      if (bad) { errors.push('Line ' + (ln + 1) + ': unexpected character ' + bad + '. Use plain letters, digits, spaces, # and commas.'); return; }
+      var m = LINE_RE.exec(line);
       if (!m) { errors.push('Line ' + (ln + 1) + ': expected "ID SIDE: slots", for example "C W2: A2 A3 B2 B3".'); return; }
       var slots = [];
-      m[5].trim().split(/[\s,]+/).forEach(function (tok) {
-        var a = /^#(\d+)$/.exec(tok), b = /^([A-Za-z]+)(\d+)$/.exec(tok);
+      m[5].split(/[ \t,]+/).forEach(function (tok) {
+        var a = SEED_RE.exec(tok), b = FROM_RE.exec(tok);
         if (a) slots.push({ seed: parseInt(a[1], 10) });
         else if (b) slots.push({ from: b[1].toUpperCase(), place: parseInt(b[2], 10) });
         else errors.push('Line ' + (ln + 1) + ': cannot read slot "' + tok + '". Use #3 for seed 3 or A2 for 2nd place of race A.');
@@ -274,7 +317,7 @@ var RRCore = (function () {
   }
 
   function validate(races, n) {
-    var errors = [], byId = {}, seeds = {}, used = {};
+    var errors = [], byId = dict(), seeds = dict(), used = dict();
     if (!races.length) errors.push('The bracket has no races.');
     races.forEach(function (r) {
       if (byId[r.id]) errors.push('Race ' + r.id + ' is defined twice.');
@@ -306,7 +349,7 @@ var RRCore = (function () {
   }
 
   function consumersOf(races) {
-    var c = {};
+    var c = dict();
     races.forEach(function (r) {
       r.slots.forEach(function (s) { if (s.seed == null) c[s.from + ':' + s.place] = r.id; });
     });
@@ -315,7 +358,7 @@ var RRCore = (function () {
 
   /* Column of each race inside its half of the bracket. */
   function layers(races) {
-    var byId = index(races), depth = {};
+    var byId = index(races), depth = dict();
     function group(r) { return r.side === 'W' ? 'W' : (r.side === 'GF' ? 'GF' : 'L'); }
     (topo(races) || races).forEach(function (r) {
       var d = 0;
@@ -335,9 +378,9 @@ var RRCore = (function () {
    */
   function resolve(races, teams, results, format, order) {
     var fmt = normFormat(format);
-    var seedOf = {};
+    var seedOf = dict();
     teams.forEach(function (t, i) { seedOf[t.id] = i + 1; });
-    var info = {}, cleared = [];
+    var info = dict(), cleared = [];
     var sorted = topo(races) || [];
     results = results || {};
 
@@ -349,10 +392,10 @@ var RRCore = (function () {
       });
       var known = entrants.every(Boolean);
       var n = entrants.length;
-      var stored = results[r.id] || [];
+      var stored = has(results, r.id) && Array.isArray(results[r.id]) ? results[r.id] : [];
       var touched = false, valid = true, heats = [];
       for (var h = 0; h < r.heats; h++) {
-        var map = stored[h] || {};
+        var map = stored[h] && typeof stored[h] === 'object' ? stored[h] : dict();
         Object.keys(map).forEach(function (tid) {
           touched = true;
           if (entrants.indexOf(tid) < 0) valid = false;
@@ -361,13 +404,13 @@ var RRCore = (function () {
       }
       if (touched && (!known || !valid)) {
         cleared.push(r.id);
-        heats = heats.map(function () { return {}; });
+        heats = heats.map(function () { return dict(); });
         touched = false;
       }
 
       var heatInfo = heats.map(function (map) {
-        var places = entrants.map(function (e) { return e ? (map[e] || null) : null; });
-        var seen = {}, complete = known;
+        var places = entrants.map(function (e) { return e && has(map, e) ? (map[e] || null) : null; });
+        var seen = dict(), complete = known;
         places.forEach(function (p) {
           if (!p || p < 1 || p > n || seen[p]) complete = false;
           seen[p] = true;
@@ -472,26 +515,37 @@ var RRCore = (function () {
     return h12 + ':' + mm + suffix;
   }
 
-  /* Time slots. ev = {start: "10:00", raceMin, heatMin, breaks: [{after, min, label}]} */
+  /* Time slots. ev = {start: "10:00", raceMin, heatMin, breaks: [{after, min, label}]}
+   * Items: {type: 'race', id, n0, n1, start, end, per, starts} with starts[h] the start of heat
+   * h; then the race's breaks {type: 'break', label, start, end, after}, where `after` is the
+   * running number of the heat the break follows (it may be inside the series). */
   function schedule(races, order, ev) {
     var byId = index(races);
     var raceMin = Math.max(1, Number(ev.raceMin) || 10), heatMin = Math.max(1, Number(ev.heatMin) || raceMin);
     var t = parseTime(ev.start), n = 0, items = [];
+    var breaks = (ev.breaks || []).map(function (b) {
+      return { after: parseInt(b.after, 10), len: Number(b.min) || 0, label: b.label || 'Break' };
+    }).filter(function (b) { return b.len > 0; });
     order.forEach(function (id) {
       var r = byId[id];
       if (!r) return;
       var per = r.heats > 1 ? heatMin : raceMin;
-      var item = { type: 'race', id: id, n0: n + 1, n1: n + r.heats, start: t, end: t + per * r.heats, per: per };
+      var item = { type: 'race', id: id, n0: n + 1, n1: n + r.heats, start: t, end: t, per: per, starts: [] };
+      var pauses = [];
+      for (var h = 0; h < r.heats; h++) {
+        var no = n + 1 + h;
+        item.starts.push(t);
+        t += per;
+        item.end = t;
+        breaks.forEach(function (b) {
+          if (b.after !== no) return;
+          pauses.push({ type: 'break', label: b.label, start: t, end: t + b.len, after: no });
+          t += b.len;
+        });
+      }
       items.push(item);
-      t = item.end;
+      items.push.apply(items, pauses);
       n = item.n1;
-      (ev.breaks || []).forEach(function (b) {
-        var after = parseInt(b.after, 10), len = Number(b.min) || 0;
-        if (after >= item.n0 && after <= item.n1 && len > 0) {
-          items.push({ type: 'break', label: b.label || 'Break', start: t, end: t + len });
-          t += len;
-        }
-      });
     });
     return { items: items, end: t, races: n };
   }

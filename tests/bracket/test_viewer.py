@@ -157,3 +157,115 @@ def test_read_only_by_default(browser, iros_page):
     soup = BeautifulSoup(browser.dump_dom(iros_page.as_uri()), "html.parser")
     assert soup.select(".rrb-pbtn") == []
     assert soup.select('[data-act="place"]') == []
+
+
+# ---------------------------------------------------------------------------
+# Review fixes
+# ---------------------------------------------------------------------------
+
+def _page_for(folder, name="page.html") -> str:
+    page = folder / name
+    page.write_text(render.standalone_page(load_event(folder)), encoding="utf-8")
+    return page.as_uri()
+
+
+def test_break_inside_a_series(browser, h, example_copy):
+    """6. A lunch after race 10 (heat 2 of the losers final) sits after race 10, and races
+    11 and 12 start after it."""
+    h.edit_bracket(example_copy, lambda b: b["timing"].update(breaks=[{"after": 10, "min": 60, "label": "Lunch"}]))
+    soup = BeautifulSoup(browser.dump_dom(_page_for(example_copy) + "#schedule"), "html.parser")
+    rows = [[td.get_text(" ", strip=True) for td in tr.select("td")][:3] for tr in soup.select(".rrb-table tbody tr")]
+    assert rows[9][:2] == ["10", "12:15"]
+    assert rows[10] == ["", "12:30", "Lunch"]
+    assert rows[11][:2] == ["11", "13:30"] and rows[12][:2] == ["12", "13:45"]
+    assert rows[13][:2] == ["13", "14:00"]
+
+
+def test_frozen_heat_that_names_another_team(browser, h, example_copy):
+    """2. A stored heat naming a team that is not in the race is ignored on its own: the
+    grand final keeps heats 1 to 3, everything before it stays, and ?check lists it."""
+    h.edit_bracket(example_copy, lambda b: b["results"]["J"].__setitem__(
+        3, ["carbonara", "fireball", "mountaineers 1", "slip stream"]))
+    uri = _page_for(example_copy)
+    soup = BeautifulSoup(browser.dump_dom(uri + "?check"), "html.parser")
+    gf = soup.select_one('.rrb-mt[data-race="J"]')
+    assert _names(gf.select(".rrb-nm")) == ["CarBonara", "Fireball", "Team 3", "Mountaineers 1"]
+    assert _names(gf.select(".rrb-sc")) == ["7", "6", "3", "2"]
+    assert soup.select_one(".rrb-champ") is None
+    assert _names(soup.select('.rrb-mt[data-race="I"] .rrb-row.rrb-win .rrb-nm')) == ["Team 3"]
+    ignored = soup.select("[data-rrb-ignored]")
+    assert [i["data-rrb-ignored"] for i in ignored] == ["J-4"]
+    assert '"Slip Stream" is not in race J.' in ignored[0].get_text()
+    soup = BeautifulSoup(browser.dump_dom(uri + "#standings"), "html.parser")
+    teams = _names(r.select_one(".rrb-team") for r in soup.select(".rrb-standings tbody tr"))
+    assert teams == ["Open"] * 4 + h.IROS_ORDER[4:]
+
+
+def test_partly_run_series(browser, h, example_copy):
+    """A grand final with two of four heats run: points so far, no champion, open places."""
+    h.edit_bracket(example_copy, lambda b: b["results"]["J"].__setitem__(slice(2, 4), [[], []]))
+    uri = _page_for(example_copy)
+    soup = BeautifulSoup(browser.dump_dom(uri), "html.parser")
+    gf = soup.select_one('.rrb-mt[data-race="J"]')
+    assert "rrb-next" in gf["class"]
+    assert _names(gf.select(".rrb-nm")) == ["CarBonara", "Fireball", "Team 3", "Mountaineers 1"]
+    assert _names(gf.select(".rrb-sc")) == ["4", "4", "3", "1"]
+    assert gf.select(".rrb-row.rrb-win") == [] and soup.select_one(".rrb-champ") is None
+    soup = BeautifulSoup(browser.dump_dom(uri + "#schedule"), "html.parser")
+    rows = soup.select(".rrb-table tbody tr")
+    assert ["rrb-done" in r["class"] for r in rows[12:16]] == [True, True, False, False]
+    assert "rrb-next" in rows[14]["class"]
+
+
+def test_markup_in_names_is_text(browser, h, example_copy):
+    """13. A name holding markup is drawn as text, not as elements."""
+    name = '<b>Bold</b> & "q" <img src=x onerror="document.title=\'pwned\'">'
+    teams = h.load_json(example_copy / "teams.json")
+    for t in teams["teams"]:
+        if t["id"] == "carbonara":
+            t["name"] = name
+            t["members"] = ["<i>member</i>"]
+    (example_copy / "teams.json").write_text(json.dumps(teams))
+    uri = _page_for(example_copy)
+    soup = BeautifulSoup(browser.dump_dom(uri + "#standings"), "html.parser")
+    assert soup.title.get_text() != "pwned"
+    first = soup.select(".rrb-standings tbody tr")[0]
+    assert first.select_one(".rrb-team").get_text() == name
+    assert first.select_one(".rrb-members").get_text() == "<i>member</i>"
+    root = soup.select_one("#rrb-page")
+    assert root.select("b, img, i:not(.rrb-dot):not(.rrb-i)") == []
+    soup = BeautifulSoup(browser.dump_dom(uri), "html.parser")
+    assert soup.select_one(".rrb-champ .rrb-strong").get_text() == name
+    assert soup.select_one("#rrb-page").select("b, img") == []
+
+
+def test_edit_mode_with_prototype_named_ids(browser, h, tmp_path):
+    """10. Team ids that are names of built-in object properties work in result entry."""
+    ids = ["constructor", "__proto__", "toString", "valueOf"]
+    data = {"title": "T", "teams": [{"id": i, "name": "Team " + i, "members": []} for i in ids],
+            "bracket": {"seeds": ids, "structure": "A GF x2: #1 #2 #3 #4", "results": {}}}
+    page = tmp_path / "proto.html"
+    page.write_text(
+        "<!DOCTYPE html>\n<html><head><meta charset='utf-8'><title>proto</title></head><body>"
+        "<div id='v'></div><pre id='out'>[]</pre>\n"
+        + h.script_tag(h.STATIC / "engine.js") + h.script_tag(h.STATIC / "view.js") +
+        "<script>\n"
+        f"var calls = [];\nvar data = {h.json_for_script(data)};\n"
+        "var view = RRBracket.mount(document.getElementById('v'), {data: data, editable: true,\n"
+        "  onChange: function (results) { calls.push(results); }});\n"
+        "function click(sel) { var el = document.querySelector(sel); if (!el) throw new Error('no ' + sel); el.click(); }\n"
+        "var steps = [['__proto__', 1], ['constructor', 2], ['toString', 3]], i = 0;\n"
+        "setTimeout(function () {\n"
+        "  click('.rrb-box[data-id=\"A\"]');\n"
+        "  (function next() {\n"
+        "    setTimeout(function () {\n"
+        "      if (i < steps.length) { click('.rrb-pbtn[data-heat=\"0\"][data-team=\"' + steps[i][0] + '\"][data-p=\"' + steps[i][1] + '\"]'); i++; next(); return; }\n"
+        "      document.getElementById('out').textContent = JSON.stringify({calls: calls, results: view.results()});\n"
+        "    }, 10);\n"
+        "  })();\n"
+        "}, 10);\n"
+        "</script></body></html>\n", encoding="utf-8")
+    out = json.loads(BeautifulSoup(browser.dump_dom(page.as_uri()), "html.parser").select_one("#out").get_text())
+    expected = {"A": [["__proto__", "constructor", "toString", "valueOf"], []]}
+    assert len(out["calls"]) == 3 and out["calls"][2] == expected
+    assert out["results"] == expected

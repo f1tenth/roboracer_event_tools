@@ -20,9 +20,12 @@ from dataclasses import dataclass, field
 
 SIDE_NAMES = {"W": "Winners", "L": "Losers", "LF": "Losers final", "GF": "Grand final"}
 
-_LINE_RE = re.compile(r"^([A-Za-z]+)\s+(LF|GF|W|L)(\d+)?(?:\s+x\s*(\d+))?\s*:\s*(.+)$", re.I)
-_SEED_RE = re.compile(r"^#(\d+)$")
-_FROM_RE = re.compile(r"^([A-Za-z]+)(\d+)$")
+# One ASCII grammar, the same as engine.js: re.ASCII keeps case folding to A-Z (otherwise
+# "ſ" and "ı" would match [A-Za-z] with re.I), and the classes are spelled out.
+_LINE_RE = re.compile(r"^([A-Za-z]+)[ \t]+(LF|GF|W|L)([0-9]{1,4})?(?:[ \t]+x[ \t]*([0-9]{1,4}))?"
+                      r"[ \t]*:[ \t]*(.+)$", re.I | re.A)
+_SEED_RE = re.compile(r"^#([0-9]{1,4})$", re.A)
+_FROM_RE = re.compile(r"^([A-Za-z]+)([0-9]{1,4})$", re.A)
 
 
 @dataclass
@@ -62,20 +65,42 @@ class StructureError(ValueError):
 # Text form
 # ---------------------------------------------------------------------------
 
+def norm_text(text) -> str:
+    """The text with a leading byte-order mark dropped and every line ending turned into \\n."""
+    s = "" if text is None else str(text)
+    if s.startswith("﻿"):
+        s = s[1:]
+    return re.sub(r"\r\n?", "\n", s)
+
+
+def _bad_char(line: str) -> str | None:
+    """"U+XXXX" of the first character outside tab and printable ASCII, or None."""
+    for ch in line:
+        if ch == "\t" or " " <= ch <= "~":
+            continue
+        return f"U+{ord(ch):04X}"
+    return None
+
+
 def parse_text(text) -> tuple[list[Race], list[str]]:
     """(races, errors) from the text form, as RRCore.parseText reads it."""
     races: list[Race] = []
     errors: list[str] = []
-    for ln, raw in enumerate(re.split(r"\r?\n", str(text or ""))):
-        line = re.sub(r"//.*$", "", raw).strip()
+    for ln, raw in enumerate(norm_text(text).split("\n")):
+        line = re.sub(r"//[^\n]*$", "", raw).strip(" \t")
         if not line:
+            continue
+        bad = _bad_char(line)
+        if bad:
+            errors.append(f"Line {ln + 1}: unexpected character {bad}. Use plain letters, digits, "
+                          f"spaces, # and commas.")
             continue
         m = _LINE_RE.match(line)
         if not m:
             errors.append(f'Line {ln + 1}: expected "ID SIDE: slots", for example "C W2: A2 A3 B2 B3".')
             continue
         slots: list[Slot] = []
-        for tok in re.split(r"[\s,]+", m.group(5).strip()):
+        for tok in re.split(r"[ \t,]+", m.group(5)):
             a, b = _SEED_RE.match(tok), _FROM_RE.match(tok)
             if a:
                 slots.append(Slot(seed=int(a.group(1))))
@@ -264,8 +289,10 @@ def stage(race: Race) -> str:
 
 def fnv1a(text: str) -> str:
     """32-bit FNV-1a of the UTF-8 bytes of text, as 8 lowercase hex digits (RRCore.fnv1a)."""
+    # Lone surrogates become U+FFFD, as in the browser (a JSON file can hold them).
+    text = str(text).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
     h = 0x811C9DC5
-    for b in text.encode("utf-8", "replace"):
+    for b in text.encode("utf-8"):
         h ^= b
         h = (h * 0x01000193) & 0xFFFFFFFF
     return f"{h:08x}"

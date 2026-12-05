@@ -100,3 +100,30 @@ def test_five_team_text_is_the_engines(engine_run):
     """test_sheet.py's 5-team bracket (a losers final of two cars) is generate(5)'s text."""
     five = next(s for s in engine_run["structures"] if s["label"] == "5 teams topup")
     assert five["text"] == FIVE
+
+
+def test_parsers_agree_on_awkward_text(engine_run, h):
+    """Hand-edited text (non-ASCII digits and letters, control characters, U+2028, a
+    byte-order mark, bare carriage returns, lone surrogates): both parsers read the same
+    races, report the same errors and compute the same code."""
+    data = h.load_json(h.HERE / "awkward_structures.json")
+    assert len(engine_run["awkward"]) == len(data["texts"])
+    for text, js in zip(data["texts"], engine_run["awkward"]):
+        races, errors = structure.parse_text(text)
+        assert errors == js["errors"], repr(text)
+        assert structure.to_text(races) == js["canonical"], repr(text)
+        assert structure.structure_code(text, data["seeds"]) == js["code"], repr(text)
+
+
+@pytest.mark.parametrize("link, expected", [
+    ("https://docs.google.com/spreadsheets/u/1/d/AbC_12-x/edit#gid=8",
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=8"),
+    ("https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml",
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=0&single=true"),
+    ("https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml?gid=3&single=true",
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3&single=true"),
+    ("https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3",
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3"),
+])
+def test_google_links(link, expected):
+    assert sheet.csv_url(link) == expected

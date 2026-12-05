@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 from pathlib import Path
 
 from ..event.load import Event, load_event
@@ -33,9 +34,34 @@ def _static(name: str) -> str:
     return text
 
 
+def _non_finite(value, path: str) -> tuple[str, str] | None:
+    """(path, "NaN" / "Infinity" / "-Infinity") of the first number JSON cannot hold."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return path, "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")
+    if isinstance(value, dict):
+        items = ((f"{path}.{k}" if path else str(k), v) for k, v in value.items())
+    elif isinstance(value, (list, tuple)):
+        items = ((f"{path}[{i}]", v) for i, v in enumerate(value))
+    else:
+        return None
+    for sub, v in items:
+        found = _non_finite(v, sub)
+        if found:
+            return found
+    return None
+
+
 def _script_json(value) -> str:
-    """JSON safe inside a <script> element: no "<", ">" or "&" left to end it early."""
-    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """Strict JSON safe inside a <script> element: no "<", ">" or "&" left to end it early.
+
+    Raises ValueError, naming the value, for NaN or Infinity (Python's json module reads
+    them from a file, but a browser's JSON.parse rejects them and no bracket would show).
+    """
+    found = _non_finite(value, "")
+    if found:
+        raise ValueError(f"the bracket cannot go into the page: {found[0]} is {found[1]}, and JSON "
+                         "allows only finite numbers. Fix it in the event's files.")
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return (text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
             .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
 

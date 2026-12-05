@@ -1,0 +1,43 @@
+{
+ "seeds": [
+  "a",
+  "b",
+  "t\ud800",
+  "\u00e9quipe",
+  "\ud83d\ude80"
+ ],
+ "texts": [
+  "A W1: #1 #2\nB GF: A1 A2",
+  "\ufeffA W1: #1 #2\r\nB GF: A1 A2\r\n",
+  "A W1: #1 #2\rB GF: A1 A2",
+  "A W1: #1 #2\r\n\rB GF: A1 A2\n\r",
+  "A W\u0661: #1 #2\nB GF: A1 A2",
+  "A W1: #\uff11 #2\nB GF: A1 A2",
+  "\u017f W1: #1 #2\nB GF: \u017f1 \u017f2",
+  "\u0131 W1: #1 #2\nB GF: \u01311 \u01312",
+  "\u212a W1: #1 #2\nB GF: A1 A2",
+  "A W1: #1\u000b#2\nB GF: A1 A2",
+  "A W1: #1 #2\u0000\nB GF: A1 A2",
+  "A W1: #1 #2\u2028B GF: A1 A2",
+  "A W1: #1 #2\u2029B GF: A1 A2",
+  "A W1: #1 #2 // note\u2028more\nB GF: A1 A2",
+  "A W1: #1 #2 // caf\u00e9 \ud800\nB GF: A1 A2",
+  "A\ud800 W1: #1 #2\nB GF: A1 A2",
+  "A W1:\u00a0#1 #2\nB GF: A1 A2",
+  "A W1: #1 #2\ufeff\nB GF: A1 A2",
+  "a w1:\t#1,#2 ,#3\nb gf x2: a1 a2",
+  "A W1: #1 #2\n\n   \n// only a comment\nB GF X3 : A1 A2",
+  "A W1: #00001 #2\nB GF: A1 A2",
+  "A W1: #0001 #2\nB GF: A1 A2",
+  "A W99999999999999999999: #1 #2\nB GF: A1 A2",
+  "A W1: #1 #2,\nB GF: A1 A2",
+  "A  W1 :#1   #2\nB GF:A1 A2",
+  "A W1: #1 #2 \ud83d\ude80\nB GF: A1 A2",
+  "A W1: #1 #2\u0085B GF: A1 A2",
+  "A W1: #1 #2\fB GF: A1 A2",
+  "",
+  "\ufeff",
+  "A X1: #1",
+  "A W1 x0: #1 #2\nB GF x 2: A1 A2"
+ ]
+}

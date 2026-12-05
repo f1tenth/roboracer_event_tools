@@ -91,10 +91,11 @@ def test_sheet_refuses_a_bracket_without_structure(h, example_copy, capsys):
 # freeze
 # ---------------------------------------------------------------------------
 
-def _all_heats_csv(h, code: str, extra: str = "") -> str:
+def _all_heats_csv(h, code: str, extra: str = "", before: str = "", names: dict | None = None) -> str:
     bracket = h.load_json(h.EXAMPLE / "bracket.json")
-    names = {t["id"]: t["name"] for t in h.load_json(h.EXAMPLE / "teams.json")["teams"]}
-    out = f"Race,Shown as,Heat,1st,2nd,3rd,4th,bracket:{code}\n"
+    if names is None:
+        names = {t["id"]: t["name"] for t in h.load_json(h.EXAMPLE / "teams.json")["teams"]}
+    out = f"Race,Shown as,Heat,1st,2nd,3rd,4th,bracket:{code}\n" + before
     for rid, heats in bracket["results"].items():
         for n, heat in enumerate(heats, start=1):
             out += f'{rid},"Race ?, shown",{n},' + ",".join(names[t] for t in heat) + "\n"
@@ -104,9 +105,14 @@ def _all_heats_csv(h, code: str, extra: str = "") -> str:
 
 
 def _sheet_source(h, folder, url):
+    """Clear the stored results and point results_source at url (other keys stay)."""
     original = h.load_json(folder / "bracket.json")
-    h.edit_bracket(folder, lambda b: b.update(
-        results={}, results_source={"csv_url": url, "refresh_seconds": 60, "frozen": False}))
+
+    def change(b):
+        b["results"] = {}
+        b.setdefault("results_source", {}).update(csv_url=url, refresh_seconds=60, frozen=False)
+
+    h.edit_bracket(folder, change)
     return original, structure.structure_code(original["structure"], original["seeds"])
 
 
@@ -118,16 +124,18 @@ def test_freeze_stores_the_sheet_results(h, example_copy, csv_server):
            "Q,,1,CarBonara,Fireball,Team 3,Mountaineers 1\n"
            "J,,1,CarBonara,Fireball,,\n"
            "A,,1,CarBonara,CarBonara,Fireball,UNICS\n"
-           "A,,1,Fireball,CarBonara,Mountaineers 2,UNICS\n"
            "D,,1,,,,\n")
-    csv_server.csv("/sheet.csv", _all_heats_csv(h, code, bad))
+    # a first, wrong copy of race A: the official row typed below it replaces it
+    wrong_a = "A,,1,Fireball,CarBonara,Mountaineers 2,UNICS\n"
+    csv_server.csv("/sheet.csv", _all_heats_csv(h, code, bad, before=wrong_a))
     summary = sheet.freeze(example_copy)
     assert summary["races"] == 10 and summary["heats"] == 16 and summary["code"] == code
     reasons = [(s["race"], s["reason"]) for s in summary["skipped"]]
-    assert [r for r, _ in reasons] == ["B", "J", "Q", "J", "A", "A"]
+    assert [r for r, _ in reasons] == ["A", "B", "J", "Q", "J", "A"]
+    assert reasons[0][1] == "Replaced by row 3."
     text = " | ".join(reason for _, reason in reasons)
     for words in ('"Nobody" (2nd) is not a team', "heats 1 to 4", "no race Q", "Not complete",
-                  "named twice", "already on row"):
+                  "named twice"):
         assert words in text
     stored = h.load_json(example_copy / "bracket.json")
     assert stored["results"] == original["results"]
@@ -185,3 +193,165 @@ def test_cli_freeze(h, example_copy, csv_server, capsys):
     csv_server.csv("/sheet.csv", _all_heats_csv(h, code))
     assert cli.main(["bracket", "freeze", str(example_copy)]) == 0
     assert "Saved the results of 10 race(s)" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Review fixes
+# ---------------------------------------------------------------------------
+
+def test_sheet_records_the_names_it_used(h, example_copy):
+    """1. The names in a sheet are bound when it is written: bracket.json keeps them."""
+    h.edit_bracket(example_copy, lambda b: b["results_source"].update(csv_url="https://x.test/s.csv"))
+    sheet.write_sheet(example_copy, example_copy / "out.xlsx")
+    source = h.load_json(example_copy / "bracket.json")["results_source"]
+    teams = h.load_json(example_copy / "teams.json")["teams"]
+    assert source["sheet_names"] == {t["name"]: t["id"] for t in teams}
+    assert source["csv_url"] == "https://x.test/s.csv" and source["frozen"] is True
+
+
+def test_freeze_after_a_rename(h, example_copy, csv_server):
+    """1. A team renamed after the sheet was made still counts under its old name."""
+    sheet.write_sheet(example_copy, example_copy / "out.xlsx")
+    teams = h.load_json(example_copy / "teams.json")
+    old = {t["id"]: t["name"] for t in teams["teams"]}
+    for t in teams["teams"]:
+        if t["id"] == "fireball":
+            t["name"] = "Fireball Racing"
+    (example_copy / "teams.json").write_text(json.dumps(teams))
+    url = csv_server.url("/sheet.csv")
+    original, code = _sheet_source(h, example_copy, url)
+    csv_server.csv("/sheet.csv", _all_heats_csv(h, code, names=old))
+    summary = sheet.freeze(example_copy)
+    assert summary["skipped"] == [] and summary["heats"] == 16
+    assert h.load_json(example_copy / "bracket.json")["results"] == original["results"]
+
+
+def test_sheet_cells_are_text(tmp_path, csv_server):
+    """4. Names that look like formulas or numbers are written, and read, as text."""
+    folder = tmp_path / "odd"
+    folder.mkdir()
+    names = ["=1+1", "+44", "-x", "@me", "0042"]
+    teams = [{"id": f"t{i}", "name": n, "affiliation": "", "members": []} for i, n in enumerate(names, 1)]
+    (folder / "teams.json").write_text(json.dumps({"teams": teams}))
+    (folder / "bracket.json").write_text(json.dumps({
+        "format": {"cars": 4, "uneven": "topup", "lfHeats": 4, "gfHeats": 4, "points": [3, 2, 1, 0]},
+        "seeds": [t["id"] for t in teams], "structure": FIVE,
+        "results_source": {"csv_url": csv_server.url("/s.csv"), "refresh_seconds": 60, "frozen": False}}))
+    out = sheet.write_sheet(folder, tmp_path / "odd.xlsx")
+    wb = openpyxl.load_workbook(out)
+    cells = [c for (c,) in wb["Teams"].iter_rows(min_row=2)]
+    assert sorted(c.value for c in cells) == sorted(names)
+    assert {c.data_type for c in cells} == {"s"}
+    ws = wb["Results"]
+    assert {ws.cell(r, c).data_type for r in range(1, ws.max_row + 1) for c in (1, 2)} == {"s"}
+    assert ws["D2"].number_format == "@"
+    code = structure.structure_code(FIVE, [t["id"] for t in teams])
+    csv_server.csv("/s.csv", f"Race,Shown as,Heat,1st,2nd,3rd,4th,bracket:{code}\n"
+                             "A,,1,=1+1,+44,-x,@me\n")
+    summary = sheet.freeze(folder)
+    assert summary["results"] == {"A": [["t1", "t2", "t3", "t4"]]}
+
+
+def test_sheet_refuses_teams_with_the_same_name(tmp_path):
+    folder = tmp_path / "same"
+    folder.mkdir()
+    teams = [{"id": f"t{i}", "name": "Team" if i < 3 else f"Team {i}", "affiliation": "", "members": []}
+             for i in range(1, 6)]
+    (folder / "teams.json").write_text(json.dumps({"teams": teams}))
+    (folder / "bracket.json").write_text(json.dumps({"seeds": [t["id"] for t in teams], "structure": FIVE}))
+    with pytest.raises(ValueError, match="both named"):
+        sheet.write_sheet(folder, tmp_path / "x.xlsx")
+
+
+def test_freeze_takes_the_last_complete_row(h, example_copy, csv_server):
+    """3. Among rows for the same heat, the last complete one is stored."""
+    url = csv_server.url("/sheet.csv")
+    _, code = _sheet_source(h, example_copy, url)
+    csv_server.csv("/sheet.csv", f"Race,Heat,1st,2nd,3rd,4th,bracket:{code}\n"
+                                 "A,1,Fireball,CarBonara,Mountaineers 2,UNICS\n"
+                                 "A,1,CarBonara,Nobody,Mountaineers 2,UNICS\n"
+                                 "A,1,CarBonara,Fireball,Mountaineers 2,UNICS\n")
+    summary = sheet.freeze(example_copy)
+    assert summary["results"] == {"A": [["carbonara", "fireball", "mountaineers 2", "unics"]]}
+    assert [(s["row"], s["reason"]) for s in summary["skipped"]] == [
+        (2, "Replaced by row 4."), (3, '"Nobody" (2nd) is not a team of this bracket.')]
+
+
+def test_freeze_header_rules(h, example_copy, csv_server):
+    """8. The header is the first row with Race, Heat and 1st; a missing place column, or
+    filled-in rows of which none counts, stop the freeze; an empty sheet is normal."""
+    url = csv_server.url("/sheet.csv")
+    _, code = _sheet_source(h, example_copy, url)
+    head = f"Race,Shown as,Heat,1st,2nd,3rd,4th,bracket:{code}\n"
+    csv_server.csv("/sheet.csv", "Race\n" + head + "A,,1,CarBonara,Fireball,Mountaineers 2,UNICS\n")
+    assert sheet.freeze(example_copy)["heats"] == 1
+    _sheet_source(h, example_copy, url)
+    csv_server.csv("/sheet.csv", head.replace("4th", "Fourth") + "A,,1,CarBonara,Fireball,Mountaineers 2,UNICS\n")
+    with pytest.raises(ValueError, match='"4th"'):
+        sheet.freeze(example_copy)
+    csv_server.csv("/sheet.csv", head + "A,,1,Nobody,Fireball,Mountaineers 2,UNICS\nB,,1,Slip Stream,,,\n")
+    before = (example_copy / "bracket.json").read_text()
+    with pytest.raises(ValueError, match="none of the 2 filled-in rows"):
+        sheet.freeze(example_copy)
+    assert (example_copy / "bracket.json").read_text() == before
+    csv_server.csv("/sheet.csv", head + 'A,"Race 1, Winners round 1",1,,,,\n')
+    assert sheet.freeze(example_copy)["results"] == {}
+
+
+def test_freeze_names_an_html_answer(h, example_copy, csv_server):
+    """11. A web page instead of CSV is called a web page."""
+    url = csv_server.html("/sheet.csv", "<!DOCTYPE html><html><body>Race Heat 1st</body></html>")
+    _sheet_source(h, example_copy, url)
+    with pytest.raises(sheet.SheetMismatch, match="HTML"):
+        sheet.freeze(example_copy)
+
+
+def test_freeze_summary_names_the_check_view(h, example_copy, csv_server):
+    """2. freeze cannot check the cars of a race; its summary says the page does."""
+    url = csv_server.url("/sheet.csv")
+    _, code = _sheet_source(h, example_copy, url)
+    csv_server.csv("/sheet.csv", _all_heats_csv(h, code))
+    note = sheet.freeze(example_copy)["note"]
+    assert "?check" in note and "cars" in note
+
+
+# ---------------------------------------------------------------------------
+# Downloading the sheet: size, scheme and redirects
+# ---------------------------------------------------------------------------
+
+def test_download_accepts_https_and_loopback_http_only(csv_server):
+    url = csv_server.csv("/s.csv", "Race\n")
+    assert sheet.download(url) == "Race\n"
+    port = url.split(":")[2].split("/")[0]
+    assert sheet.download(f"http://localhost:{port}/s.csv") == "Race\n"
+    for bad in ("http://example.org/results.csv", "http://10.0.0.5/s.csv", "http://127.0.0.2/s.csv",
+                "ftp://127.0.0.1/s.csv", "file:///etc/hostname", "javascript:alert(1)"):
+        with pytest.raises(ValueError, match="https"):
+            sheet.download(bad)
+    assert csv_server.hits["/s.csv"] == 2
+
+
+def test_download_refuses_a_large_answer(csv_server):
+    big = "Race,Heat,1st\n" + "A,1,x\n" * 400_000          # about 2.4 MB
+    with pytest.raises(ValueError, match="larger than 2 MB"):
+        sheet.download(csv_server.csv("/big.csv", big))
+    with pytest.raises(ValueError, match="larger than 2 MB"):
+        sheet.download(csv_server.csv("/unsized.csv", ("unsized", big)))
+    small = "Race,Heat,1st\n" + "A,1,x\n" * 1000
+    assert sheet.download(csv_server.csv("/small.csv", ("unsized", small))) == small
+
+
+def test_download_follows_only_safe_redirects(csv_server):
+    target = csv_server.csv("/target.csv", "Race\n")
+    assert sheet.download(csv_server.csv("/same.csv", ("redirect", target))) == "Race\n"
+    with pytest.raises(ValueError, match="redirected"):
+        sheet.download(csv_server.csv("/away.csv", ("redirect", "http://example.org/s.csv")))
+    with pytest.raises(ValueError, match="redirected from http to https"):
+        sheet.download(csv_server.csv("/scheme.csv", ("redirect", "https://127.0.0.1:1/s.csv")))
+    assert csv_server.hits["/target.csv"] == 1
+
+
+def test_freeze_refuses_plain_http_elsewhere(h, example_copy):
+    _sheet_source(h, example_copy, "http://docs.example.org/sheet.csv")
+    with pytest.raises(ValueError, match="https"):
+        sheet.freeze(example_copy)

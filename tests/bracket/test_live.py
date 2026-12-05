@@ -8,6 +8,8 @@ standalone page, with a short poll interval (the `pollMs` test option) instead o
 
 from __future__ import annotations
 
+import json
+
 from bs4 import BeautifulSoup
 
 from event_tools.bracket import render, structure
@@ -137,3 +139,139 @@ def test_no_reads_while_the_tab_is_hidden(browser, h, example_copy, csv_server):
     first = float(soup.body["data-first-fetch"])
     assert first >= 5000
     assert _winner(soup, "A") == "CarBonara"
+
+
+# ---------------------------------------------------------------------------
+# Review fixes
+# ---------------------------------------------------------------------------
+
+def _inject(page, script: str) -> None:
+    html = page.read_text(encoding="utf-8").replace("<body>\n", "<body>\n<script>\n" + script + "\n</script>\n", 1)
+    page.write_text(html, encoding="utf-8")
+
+
+def _gf_text(soup):
+    gf = soup.select_one('.rrb-mt[data-race="J"]')
+    return [r.get_text("|", strip=True) for r in gf.select(".rrb-row")]
+
+
+def test_refresh_seconds_has_an_upper_limit(browser, h, example_copy, csv_server):
+    """5. A huge refresh_seconds would overflow the timer and poll without pause."""
+    url = csv_server.url("/sheet.csv")
+    h.edit_bracket(example_copy, lambda b: b.update(
+        results={}, results_source={"csv_url": url, "refresh_seconds": 1e12, "frozen": False}))
+    event = load_event(example_copy)
+    code = structure.structure_code(event.bracket["structure"], event.bracket["seeds"])
+    csv_server.csv("/sheet.csv", HEADER.format(code=code) + ROW_A)
+    page = example_copy / "huge.html"
+    page.write_text(render.standalone_page(event), encoding="utf-8")
+    browser.dump_dom(page.as_uri(), budget=5000)
+    assert csv_server.hits["/sheet.csv"] == 1
+
+
+def test_a_read_that_never_answers_times_out(browser, h, example_copy, csv_server):
+    """7. A request with no answer within 20 seconds is aborted and counts as a failed read."""
+    page, code = _live_page(h, example_copy, csv_server.url("/sheet.csv"), poll_ms=1000)
+    _inject(page, "var calls = 0;\n"
+                  "window.fetch = function (url, opts) { calls++; document.documentElement.setAttribute('data-calls', calls);\n"
+                  "  return new Promise(function (resolve, reject) {\n"
+                  "    if (opts && opts.signal) opts.signal.addEventListener('abort', function () {\n"
+                  "      document.documentElement.setAttribute('data-aborted', calls);\n"
+                  "      reject(new DOMException('aborted', 'AbortError')); });\n"
+                  "  }); };")
+    soup = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check", budget=25000), "html.parser")
+    assert soup.html["data-calls"] == "2" and soup.html["data-aborted"] == "1"
+    assert "did not answer within 20 seconds" in soup.select_one('[data-rrb-check="error"]').get_text()
+
+
+def test_pause_and_resume_mid_session(browser, h, example_copy, csv_server):
+    """13. Reads stop while the tab is hidden and start again when it is shown. The sheet is
+    answered from memory here: a real request can stay open across seconds of virtual time,
+    which would blur the timings."""
+    url = csv_server.url("/sheet.csv")
+    page, code = _live_page(h, example_copy, url, poll_ms=1000)
+    csv = json.dumps(HEADER.format(code=code) + ROW_A)
+    _inject(page, f"var hidden = false, times = [], csv = {csv};\n"
+                  "Object.defineProperty(document, 'hidden', {get: function () { return hidden; }});\n"
+                  "Object.defineProperty(document, 'visibilityState', {get: function () { return hidden ? 'hidden' : 'visible'; }});\n"
+                  "window.fetch = function () { times.push(performance.now());\n"
+                  "  return Promise.resolve(new Response(csv, {status: 200, headers: {'Content-Type': 'text/csv'}})); };\n"
+                  "var marks = {};\n"
+                  "function vis(h) { marks[h ? 'hide' : 'show'] = performance.now(); hidden = h;\n"
+                  "  document.dispatchEvent(new Event('visibilitychange')); }\n"
+                  "setTimeout(function () { vis(true); }, 3500);\n"
+                  "setTimeout(function () { vis(false); }, 8500);\n"
+                  "setTimeout(function () { document.body.setAttribute('data-times', JSON.stringify({times: times, marks: marks})); }, 11000);")
+    soup = BeautifulSoup(browser.dump_dom(page.as_uri(), budget=12000), "html.parser")
+    got = json.loads(soup.body["data-times"])
+    times, hide, show = got["times"], got["marks"]["hide"], got["marks"]["show"]
+    assert len([t for t in times if t < hide]) >= 3
+    assert [t for t in times if hide <= t < show] == []
+    resumed = [t for t in times if t >= show]
+    assert resumed and resumed[0] < show + 100 and len(resumed) >= 2
+    assert _winner(soup, "A") == "CarBonara"
+
+
+def test_renamed_team_counts_live(browser, h, example_copy, csv_server):
+    """1. After a rename, the sheet's old name still maps to the team; the page shows the
+    new name."""
+    url = csv_server.url("/sheet.csv")
+    page, code = _live_page(h, example_copy, url)
+    h.edit_bracket(example_copy, lambda b: b["results_source"].update(
+        sheet_names={"CarBonara": "carbonara", "Fireball": "fireball", "Mountaineers 2": "mountaineers 2",
+                     "UNICS": "unics"}))
+    teams = h.load_json(example_copy / "teams.json")
+    for t in teams["teams"]:
+        if t["id"] == "fireball":
+            t["name"] = "Fireball Racing"
+    (example_copy / "teams.json").write_text(json.dumps(teams))
+    page.write_text(render._page(load_event(example_copy), {"pollMs": 300}), encoding="utf-8")
+    csv_server.csv("/sheet.csv", HEADER.format(code=code) + ROW_A)
+    soup = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check"), "html.parser")
+    assert soup.select("[data-rrb-dropped]") == []
+    a = soup.select_one('.rrb-mt[data-race="A"]')
+    assert [r.get_text("|", strip=True) for r in a.select(".rrb-row")][2] == "6|Fireball Racing|2"
+
+
+def test_live_and_frozen_look_the_same(browser, h, example_copy, csv_server, tmp_path):
+    """2. The same rows give the same page whether read live or frozen into bracket.json:
+    a grand-final heat naming a team that is not in the final is left out in both."""
+    bracket = h.load_json(example_copy / "bracket.json")
+    names = {t["id"]: t["name"] for t in h.load_json(example_copy / "teams.json")["teams"]}
+    bracket["results"]["J"][3] = ["carbonara", "fireball", "mountaineers 1", "slip stream"]
+    url = csv_server.url("/sheet.csv")
+    page, code = _live_page(h, example_copy, url)
+    rows = "".join(f"{rid},,{n},{','.join(names[t] for t in heat)}\n"
+                   for rid, heats in bracket["results"].items() for n, heat in enumerate(heats, 1))
+    csv_server.csv("/sheet.csv", HEADER.format(code=code) + rows)
+    live = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check"), "html.parser")
+    assert [d["data-rrb-dropped"] for d in live.select("[data-rrb-dropped]")] == ["17"]
+
+    from event_tools.bracket import sheet
+    summary = sheet.freeze(example_copy)
+    assert summary["heats"] == 16
+    page.write_text(render.standalone_page(load_event(example_copy)), encoding="utf-8")
+    frozen = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check"), "html.parser")
+    assert [i["data-rrb-ignored"] for i in frozen.select("[data-rrb-ignored]")] == ["J-4"]
+    assert _gf_text(live) == _gf_text(frozen) == ["2|CarBonara|7", "6|Fireball|6", "1|Team 3|3", "3|Mountaineers 1|2"]
+    for race in "ABCDEFGHI":
+        sel = f'.rrb-mt[data-race="{race}"]'
+        assert live.select_one(sel).get_text("|") == frozen.select_one(sel).get_text("|")
+
+
+def test_what_freeze_stores_draws_without_clearing(browser, h, example_copy, csv_server):
+    """13. Every IROS heat frozen from a sheet, then drawn: nothing ignored, nine places."""
+    names = {t["id"]: t["name"] for t in h.load_json(example_copy / "teams.json")["teams"]}
+    bracket = h.load_json(example_copy / "bracket.json")
+    url = csv_server.url("/sheet.csv")
+    page, code = _live_page(h, example_copy, url)
+    rows = "".join(f"{rid},,{n},{','.join(names[t] for t in heat)}\n"
+                   for rid, heats in bracket["results"].items() for n, heat in enumerate(heats, 1))
+    csv_server.csv("/sheet.csv", HEADER.format(code=code) + rows)
+    from event_tools.bracket import sheet
+    assert sheet.freeze(example_copy)["skipped"] == []
+    page.write_text(render.standalone_page(load_event(example_copy)), encoding="utf-8")
+    soup = BeautifulSoup(browser.dump_dom(page.as_uri() + "?check#standings"), "html.parser")
+    assert soup.select("[data-rrb-ignored]") == []
+    teams = [r.select_one(".rrb-team").get_text() for r in soup.select(".rrb-standings tbody tr")]
+    assert teams == h.IROS_ORDER

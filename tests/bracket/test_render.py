@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 
+import pytest
 from bs4 import BeautifulSoup
 
 from event_tools import cli
@@ -97,3 +98,18 @@ def test_static_files_have_no_hosted_or_stored_state(h):
         assert "</script" not in text
     view = (h.STATIC / "view.js").read_text(encoding="utf-8")
     assert view.count("fetch(") == 1 and "cache: 'no-store'" in view
+
+
+def test_non_finite_numbers_fail_clearly(h):
+    """12. NaN or Infinity would make the page's JSON unreadable: refuse, naming the value.
+    (The event loader also refuses them in files; this guards data built in memory.)"""
+    event = load_event(h.EXAMPLE)
+    event.bracket["format"]["points"][1] = float("nan")
+    with pytest.raises(ValueError, match=r"bracket\.format\.points\[1\] is NaN"):
+        render.results_block(event)
+    with pytest.raises(ValueError, match="NaN"):
+        render.standalone_page(event)
+    event = load_event(h.EXAMPLE)
+    event.bracket["scores"]["team 3"] = float("-inf")
+    with pytest.raises(ValueError, match=r"bracket\.scores\.team 3 is -Infinity"):
+        render.results_block(event)

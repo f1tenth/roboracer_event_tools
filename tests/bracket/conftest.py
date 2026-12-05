@@ -74,8 +74,9 @@ class CsvServer:
     """A local HTTP server on 127.0.0.1 standing in for the published sheet.
 
     `routes` maps a path to a list of answers: the n-th request of a path gets the n-th
-    answer, and the last one is repeated after that. An answer is a body, or an HTTP error
-    status (an int). Every request is counted in `hits`.
+    answer, and the last one is repeated after that. An answer is a body, an HTTP error
+    status (an int), ("redirect", address) for a 302, or ("unsized", body) for a body sent
+    without a Content-Length. Every request is counted in `hits`.
     """
 
     def __init__(self):
@@ -101,10 +102,20 @@ class CsvServer:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                data = body.encode("utf-8")
+                if isinstance(body, tuple) and body[0] == "redirect":
+                    self.send_response(302)
+                    self.send_header("Location", body[1])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                sized = not (isinstance(body, tuple) and body[0] == "unsized")
+                data = (body if sized else body[1]).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", ctype)
-                self.send_header("Content-Length", str(len(data)))
+                if sized:
+                    self.send_header("Content-Length", str(len(data)))
+                else:
+                    self.close_connection = True
                 self.send_header("Access-Control-Allow-Origin", "*")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -116,7 +127,7 @@ class CsvServer:
         self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
 
-    def csv(self, path: str, *bodies: str | int) -> str:
+    def csv(self, path: str, *bodies) -> str:
         self.routes[path] = [("text/csv; charset=utf-8", b) for b in bodies]
         return self.url(path)
 
@@ -181,12 +192,13 @@ def h():
 
 @pytest.fixture(scope="session")
 def engine_run(browser, h, tmp_path_factory):
-    """Run engine_tests.js once; returns {cases, structures, csvUrls}."""
+    """Run engine_tests.js once; returns {cases, structures, csvUrls, awkward}."""
     folder = tmp_path_factory.mktemp("engine")
     fixtures = {
         "bracket": h.load_json(h.EXAMPLE / "bracket.json"),
         "teams": h.load_json(h.EXAMPLE / "teams.json")["teams"],
         "expected": h.IROS_ORDER,
+        "awkward": h.load_json(h.HERE / "awkward_structures.json"),
     }
     page = folder / "engine_test.html"
     page.write_text(
