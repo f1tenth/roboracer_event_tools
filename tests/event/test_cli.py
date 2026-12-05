@@ -42,12 +42,10 @@ def test_check_defaults_to_the_current_folder(capsys, example_dir, monkeypatch):
     assert status == 0 and "no problems found" in out
 
 
+# Commands whose package is not written yet. `manage`, `serve` and the bracket
+# commands were on this list until their packages landed; they start servers or
+# write files now and are tested in tests/manager, tests/site and tests/bracket.
 @pytest.mark.parametrize("args, package", [
-    (["manage"], "WP4"),
-    (["serve"], "WP2"),
-    (["bracket", "sheet"], "WP3"),
-    (["bracket", "freeze"], "WP3"),
-    (["bracket", "export"], "WP3"),
     (["banner"], "WP6"),
 ])
 def test_unwritten_commands_fail_clearly(capsys, example_copy, args, package):
@@ -58,18 +56,17 @@ def test_unwritten_commands_fail_clearly(capsys, example_copy, args, package):
     assert package in err and err.startswith(f"event-tools {' '.join(args)}: ")
 
 
-def test_build_stub_into_a_folder(capsys, example_dir, tmp_path):
+def test_build_into_a_folder(capsys, example_dir, tmp_path):
     before = sorted(p.name for p in example_dir.iterdir())
     status, out, _ = run(capsys, "build", example_dir, "--out", tmp_path / "site")
     assert status == 0
-    assert (tmp_path / "site" / "index.html").read_text().count("\n") == 1
     assert "Roboracer IROS 2026" in (tmp_path / "site" / "index.html").read_text()
     assert sorted(p.name for p in example_dir.iterdir()) == before, "the example is not written to"
     status, out, _ = run(capsys, "build", example_dir, "--out", tmp_path / "site")
-    assert "0 written" in out and "1 unchanged" in out
+    assert "0 written" in out
 
 
-def test_build_stub_default_output(capsys, starter_copy):
+def test_build_default_output(capsys, starter_copy):
     status, _, _ = run(capsys, "build", starter_copy)
     assert status == 0 and (starter_copy / "docs" / "index.html").is_file()
 
