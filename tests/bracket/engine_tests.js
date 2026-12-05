@@ -254,11 +254,11 @@
       'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3'
     ].forEach(function (u) { csvUrls.push([u, RRBracket.csvUrl(u)]); });
     assertEq(csvUrls[8][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=8', 'u/1 share link');
-    assertEq(csvUrls[9][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=0', 'u/0 share link');
-    assertEq(csvUrls[10][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=0&single=true', 'pubhtml link');
+    assertEq(csvUrls[9][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv', 'u/0 share link: no gid, the first tab');
+    assertEq(csvUrls[10][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv', 'pubhtml link: no gid, the first tab');
     assertEq(csvUrls[11][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3&single=true', 'pubhtml link with gid');
     assertEq(csvUrls[12][1], csvUrls[12][0], 'pub CSV address unchanged');
-    assertEq(csvUrls[0][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=0', 'share link');
+    assertEq(csvUrls[0][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv', 'share link: no gid, the first tab');
     assertEq(csvUrls[1][1], 'https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=123456', 'share link with gid');
     assertEq(csvUrls[3][1], csvUrls[3][0], 'export address unchanged');
   });

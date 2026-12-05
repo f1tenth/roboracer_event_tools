@@ -309,7 +309,8 @@ var RRBracket = (function () {
   }
 
   /* A Google Sheets share link -> its CSV export address; anything else unchanged.
-   * .../spreadsheets[/u/N]/d/<id>/edit#gid=G   -> .../d/<id>/export?format=csv&gid=G
+   * .../spreadsheets[/u/N]/d/<id>/edit#gid=G   -> .../d/<id>/export?format=csv&gid=G (no gid in the
+   *   link: none in the address either, which gives the first tab; a converted sheet's first tab is not gid 0)
    * .../d/<id>/pubhtml and .../d/e/<id>/pubhtml -> the same with /pub?output=csv&gid=G&single=true */
   function csvUrl(link) {
     var u = trim(link);
@@ -317,14 +318,15 @@ var RRBracket = (function () {
     if (!m) return u;
     var path = m[2] || '', query = m[3] || '', frag = m[4] || '';
     var g = /[?&#]gid=([0-9]+)/.exec(query + '&' + frag);
-    var gid = g ? g[1] : '0';
+    var gid = g ? g[1] : '';
+    var pubTab = gid ? '&gid=' + gid + '&single=true' : '';
     if (m[1] === 'e') {
       var p = /^\/([A-Za-z0-9_-]+)\/pubhtml/.exec(path);
-      return p ? 'https://docs.google.com/spreadsheets/d/e/' + p[1] + '/pub?output=csv&gid=' + gid + '&single=true' : u;
+      return p ? 'https://docs.google.com/spreadsheets/d/e/' + p[1] + '/pub?output=csv' + pubTab : u;
     }
-    if (/^\/pubhtml/.test(path)) return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/pub?output=csv&gid=' + gid + '&single=true';
+    if (/^\/pubhtml/.test(path)) return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/pub?output=csv' + pubTab;
     if (/^\/(export|gviz|pub)(\/|$)/.test(path)) return u;
-    return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/export?format=csv&gid=' + gid;
+    return 'https://docs.google.com/spreadsheets/d/' + m[1] + '/export?format=csv' + (gid ? '&gid=' + gid : '');
   }
 
   function looksLikeHtml(text) {

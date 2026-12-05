@@ -270,8 +270,9 @@ def write_sheet(event_dir, out_file=None) -> Path:
 def csv_url(link: str) -> str:
     """A Google Sheets share link -> its CSV export address; anything else unchanged.
 
-    .../spreadsheets[/u/N]/d/<id>/edit#gid=5 -> .../d/<id>/export?format=csv&gid=5 (gid 0 when
-    absent); .../d/<id>/pubhtml and .../d/e/<id>/pubhtml -> .../pub?output=csv&gid=G&single=true.
+    .../spreadsheets[/u/N]/d/<id>/edit#gid=5 -> .../d/<id>/export?format=csv&gid=5; without a gid,
+    no gid either, which gives the first tab (a converted sheet's first tab is not gid 0);
+    .../d/<id>/pubhtml and .../d/e/<id>/pubhtml -> .../pub?output=csv[&gid=G&single=true].
     Matches RRBracket.csvUrl in view.js.
     """
     u = str(link or "").strip()
@@ -281,16 +282,17 @@ def csv_url(link: str) -> str:
         return u
     path, query, frag = m.group(2) or "", m.group(3) or "", m.group(4) or ""
     g = re.search(r"[?&#]gid=([0-9]+)", query + "&" + frag)
-    gid = g.group(1) if g else "0"
+    gid = g.group(1) if g else ""
+    pub_tab = f"&gid={gid}&single=true" if gid else ""
     if m.group(1) == "e":
         p = re.match(r"^/([A-Za-z0-9_-]+)/pubhtml", path)
-        return (f"https://docs.google.com/spreadsheets/d/e/{p.group(1)}/pub?output=csv&gid={gid}&single=true"
+        return (f"https://docs.google.com/spreadsheets/d/e/{p.group(1)}/pub?output=csv{pub_tab}"
                 if p else u)
     if path.startswith("/pubhtml"):
-        return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/pub?output=csv&gid={gid}&single=true"
+        return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/pub?output=csv{pub_tab}"
     if re.match(r"^/(export|gviz|pub)(/|$)", path):
         return u
-    return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/export?format=csv&gid={gid}"
+    return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/export?format=csv" + (f"&gid={gid}" if gid else "")
 
 
 def parse_csv(text: str) -> list[list[str]]:

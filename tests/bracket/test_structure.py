@@ -118,8 +118,12 @@ def test_parsers_agree_on_awkward_text(engine_run, h):
 @pytest.mark.parametrize("link, expected", [
     ("https://docs.google.com/spreadsheets/u/1/d/AbC_12-x/edit#gid=8",
      "https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv&gid=8"),
+    # no gid in the link: none in the address, so Google gives the first tab (a sheet converted
+    # from .xlsx numbers its tabs otherwise, and answers 400 to gid=0)
     ("https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml",
-     "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=0&single=true"),
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv"),
+    ("https://docs.google.com/spreadsheets/d/AbC_12-x/edit?usp=sharing",
+     "https://docs.google.com/spreadsheets/d/AbC_12-x/export?format=csv"),
     ("https://docs.google.com/spreadsheets/d/AbC_12-x/pubhtml?gid=3&single=true",
      "https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3&single=true"),
     ("https://docs.google.com/spreadsheets/d/AbC_12-x/pub?output=csv&gid=3",
