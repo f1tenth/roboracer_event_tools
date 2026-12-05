@@ -65,13 +65,13 @@ def test_team_names_on_the_schedule_are_plain_text(tmp_path):
     build(folder, out)
     html = (out / "race_schedule.html").read_text(encoding="utf-8")
     soup = BeautifulSoup(html, "html.parser")
-    assert soup.select("img") == [] and "onerror=alert" not in html.replace("onerror=alert(1)&gt;", "")
-    cells = [td.get_text() for td in soup.select("section.post td")]
+    assert soup.select("main img") == [] and "onerror=alert" not in html.replace("onerror=alert(1)&gt;", "")
+    cells = [td.get_text() for td in soup.select("main td")]
     for name in (EVIL, "Left | Right", "*Star* _under_"):
         assert name in cells, name
-    groups = " ".join(li.get_text() for li in soup.select("section.post li"))
+    groups = " ".join(li.get_text() for li in soup.select("main li"))
     assert EVIL in groups and "Left | Right" in groups and "*Star* _under_" in groups
-    assert soup.select("section.post li em") == []
+    assert soup.select("main li em") == []
     # What the organizer writes in schedule.csv stays Markdown.
     assert soup.find("strong", string="Opening") is not None
     assert soup.find("a", href="rules.html") is not None
@@ -99,7 +99,7 @@ def test_symlinked_folder_in_output_is_replaced_not_followed(tmp_path, example_d
     shutil.rmtree(out / "images")
     os.symlink(elsewhere, out / "images")
     report = build(example_dir, out)
-    assert not (out / "images").is_symlink() and (out / "images" / "banner.png").is_file()
+    assert not (out / "images").is_symlink() and (out / "images" / "banner.jpg").is_file()
     assert not (out / "images" / "keep.txt").exists()
     assert report.written > 0
     assert sorted(p.relative_to(elsewhere).as_posix() for p in elsewhere.rglob("*")) == before
@@ -190,12 +190,12 @@ def test_unsafe_addresses_are_never_published(tmp_path):
     def change(s):
         s["registration"].update(status="open", form_link=JS, video_demo_form_link=JS,
                                  hardware_list_form_link=JS)
-        s["event"].update(venue_url=JS, conference_url=JS, conference_logo="images/banner.png")
+        s["event"].update(venue_url=JS, conference_url=JS, conference_logo="images/banner.jpg")
         s["orientation_1"].update(zoom_link=JS, slides_link=JS, video_link=JS)
         s["sim_racing"].update(enabled=True, edition="1st", website_url=JS, registration_url="  JavaScript:x")
         s["results"]["time_trial_sheet_link"] = JS
-        s["home"]["sponsors"] = [{"name": "Sponsor", "logo": "images/banner.png", "url": JS}]
-        s["organizers"] = [{"name": "Olga Organizer", "image": "images/banner.png", "profile_url": JS,
+        s["home"]["sponsors"] = [{"name": "Sponsor", "logo": "images/banner.jpg", "url": JS}]
+        s["organizers"] = [{"name": "Olga Organizer", "image": "images/banner.jpg", "profile_url": JS,
                             "title": "", "department": "", "institution": ""}]
     edit_settings(folder, change)
     (folder / "gallery.json").write_text(json.dumps({
@@ -211,7 +211,8 @@ def test_unsafe_addresses_are_never_published(tmp_path):
                 "gallery.json: base_url"):
         assert any(key in w for w in report.warnings), key
     index = BeautifulSoup((out / "index.html").read_text(encoding="utf-8"), "html.parser")
-    assert index.select_one(".sponsor-logos img")["alt"] == "Sponsor"  # the logo stays, unlinked
+    assert index.select_one(".sponsor-row img")["alt"] == "Sponsor"  # the logo stays, unlinked
+    assert index.select_one(".sponsor-row a").get("href") is None
     assert "Olga Organizer" in index.get_text()
 
 
@@ -254,7 +255,7 @@ def test_placeholders_in_page_titles(tmp_path):
     report = build(folder, out)
     soup = BeautifulSoup((out / "travel.html").read_text(encoding="utf-8"), "html.parser")
     assert soup.title.get_text() == "Roboracer CONF 2027 | 2027 travel"
-    assert soup.select_one("header.post h2").get_text() == "Travel to CONF 2027"
+    assert soup.select_one("header.page-head h2").get_text() == "Travel to CONF 2027"
     assert any("pages/odd.md" in w and "{{ nope }}" in w for w in report.warnings)
     assert "The {{ nope }} page" in (out / "odd.html").read_text(encoding="utf-8")
 
@@ -312,7 +313,7 @@ def test_no_race_day_shows_to_be_announced(tmp_path):
     out = tmp_path / "out"
     build(folder, out)
     soup = BeautifulSoup((out / "timeline.html").read_text(encoding="utf-8"), "html.parser")
-    assert [td.get_text(strip=True) for td in soup.select("td.date")] == ["To be announced"] * 8
+    assert [td.get_text(strip=True) for td in soup.select("td.timeline__date")] == ["To be announced"] * 8
 
 
 def test_no_contact_email_leaves_the_sentence_out(tmp_path):

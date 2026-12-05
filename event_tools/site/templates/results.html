@@ -1,7 +1,9 @@
 {% extends "base.html" %}
+{% block body_class %}prose prose--wide{% endblock %}
+
 {% block content %}
 {% if results.show_placeholder %}
-				<p style="color: #888; font-style: italic;">{{ results.placeholder_text }}</p>
+				<p class="note">{{ results.placeholder_text }}</p>
 {% endif %}
 {% if results.intro_text %}
 
@@ -12,16 +14,19 @@
 {% if results.bracket_html %}
 
 {# Bracket and standings from event_tools.bracket.render.results_block: trusted HTML. #}
+				<div class="results-block">
 {{ results.bracket_html | safe }}
+				</div>
 {% endif %}
 {% if results.time_trial_link %}
 
-				<br />
-				<h3 style="text-align: left;">TIME TRIAL</h3>
-				<a href="{{ results.time_trial_link }}" class="button">Mapping Schedule, Qualification</a>
+				<h3>TIME TRIAL</h3>
+				<div class="actions">
+					<a href="{{ results.time_trial_link }}" class="button">Mapping Schedule, Qualification</a>
+				</div>
 {% endif %}
 
-				<center class="actions">
+				<div class="actions actions--end">
 					<a href="photos.html" class="button">Photos and Videos</a>
-				</center>
+				</div>
 {% endblock %}

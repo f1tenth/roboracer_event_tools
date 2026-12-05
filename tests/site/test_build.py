@@ -14,7 +14,9 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from bs4 import BeautifulSoup
 
+from event_tools import brand
 from event_tools.event.load import new_event
 from event_tools.site import context as ctx_mod
 from event_tools.site.build import MARKER, build
@@ -67,16 +69,162 @@ def test_example_static_files(built_example):
     assert (out / ".nojekyll").read_text() == ""
     assert (out / "CNAME").read_text() == "iros2026-race.roboracer.ai"
     assert (out / MARKER).is_file()
-    for rel in ("favicon.ico", "assets/css/main.css", "assets/css/gallery.css", "assets/js/gallery.js",
-                "assets/webfonts/fa-solid-900.woff2", "assets/images/overlay.png",
-                "assets/roboracer/roboracer_fpv.mp4", "images/banner.png", "images/IROS.png",
-                "maps/IROS2026.yaml", "images/gallery/thumbs/RoboRacer_IROS_001.jpg"):
+    for rel in ("favicon.ico", "assets/css/site.css", "assets/css/gallery.css", "assets/js/site.js",
+                "assets/js/gallery.js", "assets/roboracer/roboracer_fpv.mp4", "images/banner.jpg",
+                "images/IROS.png", "maps/IROS2026.yaml", "images/gallery/thumbs/RoboRacer_IROS_001.jpg"):
         assert (out / rel).is_file(), rel
+    # The brand layer, copied whole under assets/brand/
+    for rel in brand.published_files():
+        assert (out / ctx_mod.BRAND_HREF / rel).read_bytes() == (brand.BRAND_DIR / rel).read_bytes(), rel
+    assert (out / "favicon.ico").read_bytes() == (brand.LOGO_DIR / "favicon.ico").read_bytes()
     for unpublished in ("event.json", "teams.json", "schedule.csv", "pages", "tracks", "private"):
         assert not (out / unpublished).exists(), unpublished
-    css = (out / "assets/css/main.css").read_text(encoding="utf-8")
-    assert 'url("../../images/banner.png")' in css and 'url("../images/overlay.png")' in css
-    assert "event/images" not in css
+    hero = BeautifulSoup((out / "index.html").read_text(encoding="utf-8"), "html.parser").select_one(".hero__photo")
+    assert hero["src"] == "images/banner.jpg" and hero["alt"] == ""
+
+
+# Files and words of the HTML5 UP theme that the restyle removed (PLAN.md, addendum A2).
+REMOVED_THEME = ("assets/css/main.css", "assets/css/noscript.css", "assets/css/fontawesome-all.min.css",
+                 "assets/images/overlay.png", "assets/webfonts", "assets/js/jquery.min.js",
+                 "assets/js/jquery.scrollex.min.js", "assets/js/jquery.scrolly.min.js",
+                 "assets/js/browser.min.js", "assets/js/breakpoints.min.js", "assets/js/util.js",
+                 "assets/js/main.js", "LICENSE.txt")
+THEME_WORDS = re.compile(r"html5up|HTML5 UP|Massively|jquery|fontawesome|font-awesome|fa-solid|fa-brands|"
+                         r"webfonts/|overlay\.png|noscript\.css|main\.css|fonts\.googleapis|"
+                         r"fonts\.gstatic|is-preload|scrolly", re.I)
+
+
+def test_nothing_of_the_removed_theme_remains(built_example, built_starter):
+    for rel in REMOVED_THEME:
+        assert not (ctx_mod.STATIC_DIR / rel).exists(), rel
+    for out, _ in (built_example, built_starter):
+        for rel in REMOVED_THEME:
+            assert not (out / rel).exists(), rel
+        for path in out.rglob("*"):
+            if path.suffix in (".html", ".css", ".js", ".svg") and path.name != BRACKET_PAGE:
+                found = THEME_WORDS.search(path.read_text(encoding="utf-8"))
+                assert found is None, f"{path.relative_to(out)}: {found.group(0) if found else ''}"
+    for path in ctx_mod.TEMPLATES_DIR.iterdir():
+        assert THEME_WORDS.search(path.read_text(encoding="utf-8")) is None, path.name
+
+
+# An address on another host: a scheme with //, or a protocol-relative //host.
+OUTSIDE = re.compile(r"(?:\b[a-z][a-z0-9+.-]*:)?//([A-Za-z0-9.-]+\.[A-Za-z]{2,})", re.I)
+# XML namespaces name a vocabulary; nothing is fetched from them.
+NAMESPACE_HOSTS = {"www.w3.org"}
+# The bracket package's own full-screen page: it adopts the brand layer (and stops
+# fetching its fonts from Google) in WP-B phase 2.
+BRACKET_PAGE = "bracket.html"
+
+
+def _content_links(soup: BeautifulSoup) -> set[str]:
+    """Addresses of real links and media in the page's content (the marked parts),
+    and the community links of the footer."""
+    found = set()
+    for region in soup.select('[data-compare="content"], .site-footer, .hero'):
+        for el in region.find_all(True):
+            for attr in ("href", "src", "poster", "data-full", "data-download", "data-poster"):
+                if el.get(attr):
+                    found.add(el[attr])
+    return found
+
+
+def test_no_file_refers_to_another_host(built_example, built_starter):
+    """No built HTML, CSS, JS or SVG file refers to another host, except real links in the
+    page content (and the footer's community links): fonts, icons, scripts and styles
+    are all local."""
+    for out, _ in (built_example, built_starter):
+        for path in sorted(out.rglob("*")):
+            if path.suffix not in (".html", ".css", ".js", ".svg") or path.name == BRACKET_PAGE:
+                continue
+            text = path.read_text(encoding="utf-8")
+            allowed = set()
+            if path.suffix == ".html":
+                soup = BeautifulSoup(text, "html.parser")
+                # The Results page's block from the bracket package reads the event's
+                # published results sheet when it has one: data of the event, checked
+                # with the bracket package (tests/bracket).
+                for block in soup.select("div.rrb-block"):
+                    block.decompose()
+                allowed = _content_links(soup)
+                # Nothing in <head> nor any script or stylesheet comes from elsewhere.
+                for el in soup.select("head [href], head [src], script[src], link[href]"):
+                    address = el.get("href") or el.get("src")
+                    assert not OUTSIDE.match(address), f"{path.name}: {address}"
+                for el in soup.find_all(["script", "style"]):
+                    assert not OUTSIDE.search(el.get_text()), f"{path.name}: <{el.name}> refers elsewhere"
+                text = " ".join(str(el) for el in soup.select("head, script, style"))
+                text += " " + " ".join(f'{k}="{v}"' for el in soup.find_all(True) for k, v in el.attrs.items()
+                                       if isinstance(v, str) and v not in allowed)
+            for m in OUTSIDE.finditer(text):
+                assert m.group(1).lower() in NAMESPACE_HOSTS, f"{path.relative_to(out)}: {m.group(0)}"
+
+
+@pytest.mark.xfail(strict=True, reason="WP-B phase 2: bracket.html still loads its fonts from Google")
+def test_bracket_page_fetches_nothing_from_another_host(built_example):
+    soup = BeautifulSoup((built_example[0] / BRACKET_PAGE).read_text(encoding="utf-8"), "html.parser")
+    for el in soup.select("link[href], script[src]"):
+        address = el.get("href") or el.get("src")
+        assert not OUTSIDE.match(address), address
+    for el in soup.find_all("style"):
+        assert not OUTSIDE.search(el.get_text())
+
+
+def test_every_page_marks_its_main_content(built_example, built_starter):
+    for out, report in (built_example, built_starter):
+        for name in report.pages:
+            if name == "bracket.html":
+                continue  # the bracket package's own full-screen page
+            soup = BeautifulSoup((out / name).read_text(encoding="utf-8"), "html.parser")
+            marked = soup.select('[data-compare="content"]')
+            assert marked, name
+            if name != "index.html":
+                assert [el.name for el in marked] == ["main"] and marked[0]["id"] == "content", name
+            # The navigation, title band and footer are never part of the content.
+            for el in marked:
+                assert el.find_parent(["header", "footer", "nav"]) is None, name
+                assert not el.select(".site-bar, .site-footer, .crumbs"), name
+            assert soup.select_one('a.skip-link[href="#content"]') is not None, name
+            assert soup.find(id="content") is not None, name
+
+
+def test_home_hero(built_example, built_starter):
+    soup = BeautifulSoup((built_example[0] / "index.html").read_text(encoding="utf-8"), "html.parser")
+    hero = soup.select_one("main section.hero")
+    title = hero.select_one('h2[data-compare="content"]')
+    assert title.get_text() == "31st Roboracer AUTONOMOUS Racing Competition"
+    text = " ".join(hero.get_text(" ").split())
+    for words in ("31st", "IROS 2026", "IEEE/RSJ International Conference on Intelligent Robots and Systems",
+                  "September 27th - 30th 2026", "David L. Lawrence Convention Center",
+                  "Pittsburgh, PA, United States"):
+        assert words in text, words
+    assert hero.select_one('a[href="https://www.pittsburghcc.com/"]').get_text() == "David L. Lawrence Convention Center"
+    assert hero.select_one("a.hero__logo img")["src"] == "images/IROS.png"
+    assert 1 <= len(hero.select(".hero__actions a.button")) <= 2
+    assert len(hero.select("a.button--primary")) == 1
+    # The starter: no logo, its own placeholders, the base photo
+    soup = BeautifulSoup((built_starter[0] / "index.html").read_text(encoding="utf-8"), "html.parser")
+    hero = soup.select_one("main section.hero")
+    text = " ".join(hero.get_text(" ").split())
+    assert "Nth Roboracer AUTONOMOUS Racing Competition" in text and "CONF 2027" in text
+    assert "Venue Name, City, Country" in text and "Month Day - Day 2027" in text
+    assert hero.select_one(".hero__photo")["src"] == "images/banner.jpg"
+    assert hero.select_one(".hero__logo") is None
+
+
+def test_pages_only_use_brand_colours_and_fonts():
+    """The site's stylesheets take every colour and font from the brand tokens."""
+    for name in ("site.css", "gallery.css"):
+        css = (ctx_mod.STATIC_DIR / "assets" / "css" / name).read_text(encoding="utf-8")
+        css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+        assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css), name
+        assert not re.search(r"\b(?:rgba?|hsla?|oklch|color-mix)\(", css), name
+        assert not re.search(r"font-family:(?!\s*(?:var\(|inherit))", css), name
+        for colour_word in ("white", "black", "red", "gray", "grey"):
+            assert not re.search(rf":\s*{colour_word}\b", css), (name, colour_word)
+    for path in ctx_mod.TEMPLATES_DIR.iterdir():
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"#[0-9a-fA-F]{6}\b|style=", text), path.name
 
 
 def test_numbered_headings_stylesheet(built_example):
@@ -95,7 +243,9 @@ def test_numbered_headings_stylesheet(built_example):
 def test_heading_levels_of_rules(built_example):
     out, _ = built_example
     html = (out / "rules.html").read_text(encoding="utf-8")
-    assert "RoboRacer Rules</h" not in html.split("<header class=\"post\">", 1)[1].split("</header>", 1)[1]
+    soup = BeautifulSoup(html, "html.parser")
+    assert soup.select_one("header.page-head h2").get_text() == "Roboracer Rules"
+    assert [h.get_text() for h in soup.select("main .prose :is(h1, h2, h3)") if "RoboRacer Rules" in h.get_text()] == []
     assert '<h3 id="general">General</h3>' in html
     assert '<h4 id="vehicle-parameters">Vehicle parameters</h4>' in html
     assert '<h5 id="dead-ends">Dead-ends</h5>' in html

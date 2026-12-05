@@ -1,10 +1,11 @@
 {% extends "base.html" %}
-{% macro table(headers) %}
-				<table>
+{% macro table(headers, label, kind) %}
+				<div class="table-scroll" role="region" aria-label="{{ label }}" tabindex="0">
+				<table class="data-table data-table--fixed data-table--{{ kind }}">
 					<thead>
 						<tr>
 {% for header in headers %}
-							<th style="text-align:left">{{ header }}</th>
+							<th scope="col">{{ header }}</th>
 {% endfor %}
 						</tr>
 					</thead>
@@ -12,7 +13,10 @@
 {{ caller() }}
 					</tbody>
 				</table>
+				</div>
 {% endmacro %}
+
+{% block body_class %}prose prose--wide{% endblock %}
 
 {% block content %}
 				<p>This is a tentative schedule and may be updated on-site. All times are local.</p>
@@ -22,7 +26,7 @@
 {% if schedule.groups %}
 				<h4 id="{{ schedule.groups_id }}">Practice Groups</h4>
 				<p><em>Groups apply to shared open-practice blocks. Regulated practice is open booking (any team, first-come, first-served).</em></p>
-				<ul>
+				<ul class="group-list">
 {% for group in schedule.groups %}
 					<li><strong>Group {{ group.label }}</strong> — {{ group.teams | join(", ") }}</li>
 {% endfor %}
@@ -30,29 +34,29 @@
 {% endif %}
 {% for day in schedule.days %}
 
-				<h5 id="{{ day.id }}">{{ day.heading }}</h5>
+				<h5 id="{{ day.id }}" class="day-heading">{{ day.heading }}</h5>
 {% if day.table %}
-{% call table([schedule.time_label] + (["Group"] if day.table.show_group else []) + ["Activity", "Notes"]) %}
+{% call table([schedule.time_label] + (["Group"] if day.table.show_group else []) + ["Activity", "Notes"], day.heading, "day") %}
 {% for row in day.table.rows %}
 						<tr>
-							<td style="text-align:left">{{ row.time }}</td>
+							<td class="cell-time">{{ row.time }}</td>
 {% if day.table.show_group %}
-							<td style="text-align:left">{{ row.group }}</td>
+							<td>{{ row.group }}</td>
 {% endif %}
-							<td style="text-align:left">{{ row.session | markdown_inline }}</td>
-							<td style="text-align:left">{{ row.notes | markdown_inline }}</td>
+							<td class="cell-strong">{{ row.session | markdown_inline }}</td>
+							<td>{{ row.notes | markdown_inline }}</td>
 						</tr>
 {% endfor %}
 {% endcall %}
 {% endif %}
 {% for booking in day.bookings %}
-				<p><strong>{{ booking.session | markdown_inline }}{% if booking.group %} — Group {{ booking.group }}{% endif %} booking</strong></p>
-{% call table(["Slot", schedule.time_label, "Team"]) %}
+				<p class="booking-title"><strong>{{ booking.session | markdown_inline }}{% if booking.group %} — Group {{ booking.group }}{% endif %} booking</strong></p>
+{% call table(["Slot", schedule.time_label, "Team"], day.heading ~ ", " ~ booking.session, "booking") %}
 {% for row in booking.rows %}
 						<tr>
-							<td style="text-align:left">{{ row.slot }}</td>
-							<td style="text-align:left">{{ row.time }}</td>
-							<td style="text-align:left">{{ row.team }}</td>
+							<td class="cell-time">{{ row.slot }}</td>
+							<td class="cell-time">{{ row.time }}</td>
+							<td>{{ row.team }}</td>
 						</tr>
 {% endfor %}
 {% endcall %}
@@ -62,6 +66,6 @@
 {% endfor %}
 {% endfor %}
 {% else %}
-				<p style="color: #888; font-style: italic;">The schedule will be posted here.</p>
+				<p class="note">The schedule will be posted here.</p>
 {% endif %}
 {% endblock %}

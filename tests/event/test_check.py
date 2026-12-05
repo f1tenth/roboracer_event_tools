@@ -98,10 +98,24 @@ def test_toc_marker_and_flag_must_agree(starter_copy):
 
 
 def test_missing_banner_is_a_warning(starter_copy):
-    (starter_copy / "images" / "banner.png").unlink()
+    (starter_copy / "images" / "banner.jpg").unlink()
     problems = load.check(starter_copy)
-    assert found(problems, "images/banner.png", level="warning")
+    assert found(problems, "images/banner.jpg", level="warning", text="images/banner.png")
     assert errors(problems) == []
+    assert load.banner_file(starter_copy) == ""
+
+
+def test_banner_may_be_a_png(starter_copy):
+    images = starter_copy / "images"
+    assert load.banner_file(starter_copy) == "images/banner.jpg"
+    (images / "banner.png").write_bytes((images / "banner.jpg").read_bytes())
+    assert load.banner_file(starter_copy) == "images/banner.jpg"   # the JPEG comes first
+    (images / "banner.jpg").unlink()
+    assert load.banner_file(starter_copy) == "images/banner.png"
+    assert not found(load.check(starter_copy), "images/banner.jpg")
+    (images / "banner.png").unlink()
+    (images / "banner.png").symlink_to(starter_copy / "event.json")
+    assert load.banner_file(starter_copy) == ""   # a linked file is never published
 
 
 def test_bracket_with_unknown_teams(example_copy):

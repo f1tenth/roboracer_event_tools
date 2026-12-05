@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-				<p>These rules are prepared for the <em>{{ site.race_number }} International RoboRacer Autonomous Racing Competition</em>. Rules are subject to change.</p>
+				<p class="rules-intro">These rules are prepared for the <em>{{ site.race_number }} International RoboRacer Autonomous Racing Competition</em>. Rules are subject to change.</p>
 
 {% if rules.markdown %}
 {{ rules.markdown | markdown(offset=rules.offset) }}
@@ -9,8 +9,6 @@
 {% endif %}
 {% if rules.version %}
 
-				<p style="text-align: right; font-size: 0.6rem">
-				<i>Version: {{ rules.version }}</i>
-				</p>
+				<p class="version-line"><i>Version: {{ rules.version }}</i></p>
 {% endif %}
 {% endblock %}

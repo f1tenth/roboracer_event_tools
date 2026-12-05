@@ -15,6 +15,11 @@ The builder never follows a symbolic link in the event folder: a linked file or 
 under images/, maps/ or pages/, or a linked data file, is skipped with a warning, so
 nothing under private/ can reach the site.
 
+The toolkit's files reach the site as follows: the site's own stylesheets, scripts
+and Roboracer media from site/static/, the brand layer (event_tools/brand: tokens,
+fonts with their licences, logo) under assets/brand/, and the brand favicon also at
+the site root. No page refers to another host for any of them.
+
 `serve` previews an event on 127.0.0.1 and rebuilds when a file changes.
 """
 
@@ -36,8 +41,9 @@ from pathlib import Path
 import jinja2
 from markupsafe import Markup
 
+from .. import brand
 from ..bracket import render as bracket_render
-from ..event.load import Event, load_event, symbolic_links, toolkit_root
+from ..event.load import BANNER_FILES, Event, load_event, symbolic_links, toolkit_root
 from . import context as ctx_mod
 from . import markdown
 
@@ -149,13 +155,14 @@ def render_site(event: Event, stage: Path, warnings: list[str]) -> list[str]:
     _drop_linked_data(event, warnings)
     context, pages = render_pages(event, warnings)
     _copy_tree(ctx_mod.STATIC_DIR, stage, follow_links=True)  # the toolkit's own files
+    brand.copy_to(stage / ctx_mod.BRAND_HREF)
+    shutil.copyfile(brand.LOGO_DIR / brand.LOGOS["favicon-ico"], stage / ctx_mod.FAVICON_ICO)
     for name in PUBLISHED_EVENT_DIRS:
         if event.path(name).is_dir():
             _copy_tree(event.path(name), stage / name, follow_links=False)
-    banner = event.path("images/banner.png")
-    if not banner.is_file() or banner.is_symlink():
-        warnings.append("images/banner.png: missing; the site has no banner "
-                        "(`event-tools banner` composes one)")
+    if not context["home"]["banner"]:
+        warnings.append(f"{BANNER_FILES[0]}: missing (or {BANNER_FILES[1]}); the home page's hero "
+                        "has no photo")
     if context["rules"]["numbering_css"]:
         _write_text(stage / ctx_mod.NUMBERING_CSS, context["rules"]["numbering_css"])
     for name, html in pages.items():
@@ -351,7 +358,7 @@ def build(event_dir, out_dir=None) -> BuildReport:
 def _watched_files(event_dir: Path) -> dict[str, tuple[int, int]]:
     """Path -> (modification time, size) of every file a rebuild depends on."""
     roots = [event_dir, ctx_mod.TEMPLATES_DIR, ctx_mod.STATIC_DIR, ctx_mod.TOOLKIT_PAGES_DIR,
-             ctx_mod.RULES_DIR]
+             ctx_mod.RULES_DIR, brand.BRAND_DIR]
     skip = {".git", "docs", "private", "tracks", "__pycache__"}
     found = {}
     for root in roots:

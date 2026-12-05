@@ -426,6 +426,10 @@ def convert(source, target_dir) -> list[str]:
     for name in ("images", "maps", "tracks"):
         if (old_dir / name).is_dir():
             _copy_tree(old_dir / name, target / name)
+    if (target / "images" / "banner.png").is_file() and not (target / "images" / "banner.jpg").exists():
+        notes.append("images/banner.png: the old site's banner has the logos composed into it; the "
+                     "home page now lays the conference logo over a plain photo, so replace it with "
+                     "the photo alone (images/banner.jpg or images/banner.png)")
 
     # private: certification, form exports, emails
     copied_csvs = {csv_src.resolve()} if csv_src.is_file() else set()

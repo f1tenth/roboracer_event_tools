@@ -114,26 +114,9 @@ def cmd_bracket_export(args) -> int:
     return EXIT_OK
 
 
-def cmd_banner(args) -> int:
-    from .banner import compose
-    path = compose(_event_dir(args), logo_scale=args.logo_scale)
-    print(f"Wrote {path}.")
-    return EXIT_OK
-
-
 # ---------------------------------------------------------------------------
 # Parser
 # ---------------------------------------------------------------------------
-
-def _positive_float(text: str) -> float:
-    try:
-        value = float(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
-    if value <= 0:
-        raise argparse.ArgumentTypeError("must be greater than 0")
-    return value
-
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -190,9 +173,6 @@ def build_parser() -> argparse.ArgumentParser:
     q = badd("export", cmd_bracket_export, "write the bracket as one self-contained HTML file")
     q.add_argument("--out", metavar="FILE", help="where to write it (default: bracket.html in the current directory)")
 
-    p = add("banner", cmd_banner, "compose the site banner")
-    p.add_argument("--logo-scale", type=_positive_float, metavar="X",
-                   help="logo height relative to the Roboracer icon (default: from event.json)")
     return parser
 
 

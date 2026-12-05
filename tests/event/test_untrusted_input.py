@@ -214,15 +214,15 @@ def test_non_finite_json_is_refused(example_copy, name, token):
 def test_offsets_and_floats_have_ranges():
     s = schema.defaults()
     s["dates"]["offsets"]["qualification"] = 99999999999
-    s["event"]["banner_logo_scale"] = math.inf
+    s["dates"]["offsets"]["track_setup"] = math.inf
     s["schedule"]["group_size"] = 0
     problems = schema.validate(s)
     assert any(p.where == "event.json: dates.offsets.qualification" and p.level == "error" for p in problems)
-    assert any(p.where == "event.json: event.banner_logo_scale" and "finite" in p.message for p in problems)
+    assert any(p.where == "event.json: dates.offsets.track_setup" and "finite" in p.message for p in problems)
     assert any(p.where == "event.json: schedule.group_size" and p.level == "error" for p in problems)
     s = schema.defaults()
-    s["event"]["banner_logo_scale"] = math.nan
-    assert any(p.where == "event.json: event.banner_logo_scale" for p in schema.validate(s))
+    s["schedule"]["group_size"] = math.nan
+    assert any(p.where == "event.json: schedule.group_size" and p.level == "error" for p in schema.validate(s))
     s = schema.defaults()
     s["dates"]["offsets"]["registration_open"] = -3650
     s["dates"]["offsets"]["qualification"] = 3650

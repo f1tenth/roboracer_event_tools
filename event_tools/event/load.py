@@ -38,7 +38,8 @@ BRACKET_FILE = "bracket.json"
 GALLERY_FILE = "gallery.json"
 PRIVATE_FILE = "private/certification.json"
 SCHEDULE_FILE = "schedule.csv"
-BANNER_FILE = "images/banner.png"
+# The photo behind the home page's hero, in the order they are looked for.
+BANNER_FILES = ("images/banner.jpg", "images/banner.png")
 PAGES_DIR = "pages"
 
 
@@ -891,10 +892,19 @@ def check(event_dir) -> list[Problem]:
         problems.append(Problem("error", rel, "is a symbolic link: the tools never follow links "
                                 "in an event folder (it could publish files from elsewhere); "
                                 "put the file itself here"))
-    if not (d / BANNER_FILE).is_file():
-        problems.append(Problem("warning", BANNER_FILE, "missing: the site has no banner "
-                                "(`event-tools banner` composes one)"))
+    if not banner_file(d):
+        problems.append(Problem("warning", BANNER_FILES[0], f"missing (or {BANNER_FILES[1]}): the "
+                                "home page's hero has no photo; add a plain photo, no logos on it"))
     return problems
+
+
+def banner_file(event_dir) -> str:
+    """The event's hero photo (`BANNER_FILES`, the first that is a regular file and not a
+    symbolic link), relative to the event folder, or ""."""
+    d = Path(event_dir)
+    if (d / "images").is_symlink():
+        return ""
+    return next((rel for rel in BANNER_FILES if _is_regular_file(d / rel)), "")
 
 
 # ---------------------------------------------------------------------------

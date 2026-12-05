@@ -12,7 +12,7 @@ An event is a folder. Every tool of the toolkit reads and writes files in it, an
 | `bracket.json` | bracket format, seeds, timing, results source and results (optional) |
 | `gallery.json` | photos and videos of the Photos page (optional) |
 | `pages/*.md` | the event's own pages, e.g. `competition_rules.md` and `faq.md` |
-| `images/, maps/` | published as they are; `images/banner.png` is the site banner |
+| `images/, maps/` | published as they are; `images/banner.jpg` (or `images/banner.png`) is the photo behind the home page's hero: a plain photo, no logos on it |
 | `private/` | never published: `certification.json`, form exports, emails |
 | `tracks/` | working files for planning the track, not published |
 | `docs/` | the built site, output of `event-tools build` |
@@ -43,8 +43,7 @@ The conference that hosts the race, its venue, and how to reach the organizers.
 | `event.race_number` | text | `"Nth"` | **Race number.** Which Roboracer race this is, e.g. 31st. |
 | `event.conference_dates` | text | `"Month Day - Day"` | **Conference dates.** As shown on the home page, without the year, e.g. September 27th - 30th. |
 | `event.conference_url` | url | (empty) | **Conference website.** |
-| `event.conference_logo` | path | (empty) | **Conference logo.** Shown on the home page and composed into the banner, e.g. `images/IROS.png`. |
-| `event.banner_logo_scale` | float | `1.0` | **Banner logo scale.** Height of the conference logo on the banner, relative to the Roboracer icon (1.0 = same height). At most 10. |
+| `event.conference_logo` | path | (empty) | **Conference logo.** Shown on the home page, over the hero photo and beside the introduction, e.g. `images/IROS.png`. |
 | `event.venue_name` | text | `"Venue Name"` | **Venue.** |
 | `event.location` | text | `"City, Country"` | **Location.** City and country of the venue. |
 | `event.venue_url` | url | (empty) | **Venue website.** |

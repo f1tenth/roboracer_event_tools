@@ -1,128 +1,129 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Roboracer {{ site.conference }}{% endblock %}
-{% block wrapper_class %} class="fade-in"{% endblock %}
-{% block logo %}Roboracer {{ site.conference }}{% endblock %}
-
-{% block intro %}
-
-		<!-- Intro -->
-		<div id="intro">
-			<h1>{{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</h1>
-			<p>{{ site.conference_full }}({{ site.conference }})<br />
-				<a href="#" class="icon solid solo fa-calendar-alt"><span class="label">Calender</span></a> {{ site.conference_dates }} <br />
-{% if site.venue.url %}
-				<a href="{{ site.venue.url }}" class="icon solid solo fa-globe-europe"><span class="label">Location</span></a> {{ site.venue.name }}, {{ site.venue.location }}</p>
-{% else %}
-				<span class="icon solid solo fa-globe-europe"><span class="label">Location</span></span> {{ site.venue.name }}, {{ site.venue.location }}</p>
-{% endif %}
-			<ul class="actions">
-				<li><a href="#header" class="button icon solid solo fa-arrow-down scrolly">Continue</a></li>
-			</ul>
-		</div>
-{% endblock %}
+{% block band %}{% endblock %}
+{# The content mark sits on the hero's heading and on the body below it. Headings carry
+   no id: the comparison with the old site checks heading ids. #}
+{% block main_attrs %}{% endblock %}
 
 {% block main %}
-			<!-- Featured Post -->
-			<article class="post featured">
-				<header class="major">
-					<h2><a>{{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</a></h2>
-					<div>
-						<p>Roboracer Autonomous Racing is a semi-regular competition organized by an international
-							community of researchers, engineers, and autonomous systems enthusiasts. The teams
-							participating in {{ site.race_number }} Roboracer Racing Competition at {{ site.conference }} will build a 1:10 scaled
-							autonomous
-							race car according to a given specification and write software for it to fulfill the
-							objectives for the competition: Don't crash and minimize laptime.</p>
+		<section class="hero{% if not home.banner %} hero--plain{% endif %}">
+{% if home.banner %}
+			<img class="hero__photo" src="{{ home.banner }}" alt="" fetchpriority="high" />
+{% endif %}
+			<div class="container hero__inner">
+				<div class="hero__text">
+					<p class="eyebrow hero__eyebrow">{{ site.conference }}{% if site.venue.location %} · {{ site.venue.location }}{% endif %}</p>
+					<h2 class="hero__title" data-compare="content">{{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</h2>
+					<p class="hero__lead">{{ site.conference_full }} ({{ site.conference }})</p>
+					<dl class="hero__facts">
+						<div>
+							<dt>{{ icon("calendar") }}Dates</dt>
+							<dd>{{ site.conference_dates }}</dd>
+						</div>
+						<div>
+							<dt>{{ icon("pin") }}Venue</dt>
+							<dd>{% if site.venue.url %}<a href="{{ site.venue.url }}">{{ site.venue.name }}</a>{% else %}{{ site.venue.name }}{% endif %}{% if site.venue.location %}, {{ site.venue.location }}{% endif %}</dd>
+						</div>
+					</dl>
+					<div class="actions hero__actions">
+{% if registration.is_open %}
+						<a class="button button--primary" href="registration.html">Register your team</a>
+						<a class="button" href="timeline.html">Timeline</a>
+{% else %}
+						<a class="button button--primary" href="timeline.html">Timeline</a>
+						<a class="button" href="race_resources.html">Race resources</a>
+{% endif %}
 					</div>
+				</div>
+{% if home.logo %}
+				<a class="hero__logo logo-plate"{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %}><img src="{{ home.logo.src }}" alt="{{ site.conference }}" /></a>
+{% endif %}
+			</div>
+		</section>
 
-					<center>
-						<video src="assets/roboracer/roboracer_fpv.mp4"
-							poster="assets/roboracer/roboracer_fpv.jpg" autoplay muted loop playsinline
-							controls preload="metadata"
-							style="width: 35vw; min-width: 320px; height: auto;">
-							Your browser does not support embedded video.
-							<a href="assets/roboracer/roboracer_fpv.mp4">Download the clip</a> instead.
-						</video>
-					</center>
+		<div class="container home-kicker">
+			<p class="eyebrow">About the race</p>
+		</div>
 
-					<div>
+		<div class="home-body" data-compare="content">
+
+			<section class="home-about container">
+				<p class="home-about__intro">Roboracer Autonomous Racing is a semi-regular competition organized by an international
+					community of researchers, engineers, and autonomous systems enthusiasts. The teams
+					participating in {{ site.race_number }} Roboracer Racing Competition at {{ site.conference }} will build a 1:10 scaled
+					autonomous
+					race car according to a given specification and write software for it to fulfill the
+					objectives for the competition: Don't crash and minimize laptime.</p>
+
+				<figure class="home-about__media">
+					<video src="assets/roboracer/roboracer_fpv.mp4"
+						poster="assets/roboracer/roboracer_fpv.jpg" autoplay muted loop playsinline
+						controls preload="metadata">
+						Your browser does not support embedded video.
+						<a href="assets/roboracer/roboracer_fpv.mp4">Download the clip</a> instead.
+					</video>
+				</figure>
+
+				<div class="home-about__text prose">
 {{ home.format_text | markdown }}
 {% if home.sim %}
-						<p>
-							The {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League is a virtual benchmark competition where teams can
-							participate remotely. The teams will be provided with a simulator environment and a
-							standardized car model. The teams will have to write software for their car to fulfill the
-							objectives for the competition: Don't crash and minimize laptime. The teams will submit
-							their
-							software to the organizers, who will run the software on the simulator and evaluate the
-							performance of the software. The teams will be ranked based on their performance in the
-							simulator. The Sim Racing League is a great opportunity for teams to participate in the
-							competition without the need to build a physical car and travel to the competition.
+					<p>
+						The {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League is a virtual benchmark competition where teams can
+						participate remotely. The teams will be provided with a simulator environment and a
+						standardized car model. The teams will have to write software for their car to fulfill the
+						objectives for the competition: Don't crash and minimize laptime. The teams will submit
+						their
+						software to the organizers, who will run the software on the simulator and evaluate the
+						performance of the software. The teams will be ranked based on their performance in the
+						simulator. The Sim Racing League is a great opportunity for teams to participate in the
+						competition without the need to build a physical car and travel to the competition.
 {% if home.sim.website_url %}
-							For more information on the {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League, please visit the <a
-								href="{{ home.sim.website_url }}">{{ home.sim.edition ~ " " if home.sim.edition }}Sim Racing League website</a>.
+						For more information on the {{ home.sim.edition ~ " " if home.sim.edition }}Roboracer Sim Racing League, please visit the <a
+							href="{{ home.sim.website_url }}">{{ home.sim.edition ~ " " if home.sim.edition }}Sim Racing League website</a>.
 {% endif %}
-						</p>
+					</p>
 {% endif %}
-					</div>
-				</header>
+				</div>
 {% if home.logo %}
-				<center>
-					<a{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %} class="image main"><img src="{{ home.logo.src }}" style="width: 30vw" alt="" /></a>
-				</center>
-{% endif %}
 
-			</article>
+				<a class="home-about__logo logo-plate"{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %}><img src="{{ home.logo.src }}" alt="{{ site.conference }}" /></a>
+{% endif %}
+			</section>
 {% if home.sponsors %}
 
-			<section class="post">
-				<h2>Sponsored By:</h2>
-				<div class="sponsor-logos">
+			<section class="home-section container">
+				<h2 class="section-label">Sponsored By:</h2>
+				<ul class="sponsor-row">
 {% for sponsor in home.sponsors %}
-					<a{% if sponsor.url %} href="{{ sponsor.url }}" target="_blank"{% endif %} class="sponsor-logo">
-						<img src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" />
-					</a>
+					<li><a class="sponsor-row__item"{% if sponsor.url %} href="{{ sponsor.url }}" target="_blank" rel="noopener"{% endif %}><img src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" /></a></li>
 {% endfor %}
-				</div>
+				</ul>
 			</section>
 {% endif %}
 {% if home.organizer_rows %}
 
-			<section class="post">
-				<header class="post">
-				</header>
-
-				<h2>Organizers:</h2>
+			<section class="home-section container">
+				<h2 class="section-label">Organizers:</h2>
+{#- Four to a row, as the old site had them: a row of photos, then a row of names. The
+    grid in site.css lays each photo above its name. #}
 {% for row in home.organizer_rows %}
-				<div class="box alt">
-					<div class="row gtr-50 gtr-uniform">
+				<div class="org-group">
 {% for person in row %}
-						<div class="col-2">{% if person.image %}<span class="image fit"><img src="{{ person.image }}" alt="" /></span>{% endif %}</div>
+					<figure class="org-photo">{% if person.image %}<img src="{{ person.image }}" alt="" loading="lazy" />{% endif %}</figure>
 {% endfor %}
-					</div>
-				</div>
-
-				<div class="box alt">
-					<div class="row gtr-50 gtr-uniform">
 {% for person in row %}
-						<div class="col-2" align="center">
-							<b><a{% if person.profile_url %} href="{{ person.profile_url }}"{% endif %}>{{ person.name }}</a></b>
-							<h6>{{ person.title }}</h6>
-							<h6>{{ person.department }}</h6>
-							<h6>{{ person.institution }}</h6>
-						</div>
-{% endfor %}
+					<div class="org-text">
+						<b class="org-name"><a{% if person.profile_url %} href="{{ person.profile_url }}"{% endif %}>{{ person.name }}</a></b>
+						<h6 class="org-title">{{ person.title }}</h6>
+						<h6>{{ person.department }}</h6>
+						<h6>{{ person.institution }}</h6>
 					</div>
+{% endfor %}
 				</div>
-
 {% endfor %}
 			</section>
 {% endif %}
-{% endblock %}
 
-{% block head %}
-	<style>
-		/* Keep the title line (first h6 of each organizer) on one line */
-		.box.alt .col-2 h6:first-of-type { white-space: nowrap; }
-	</style>
+		</div>
 {% endblock %}

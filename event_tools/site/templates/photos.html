@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block head %}
-	<link rel="stylesheet" href="assets/css/gallery.css" />
+	<link rel="stylesheet" href="{{ site.assets.gallery_css }}" />
 {% endblock %}
+
+{% block body_class %}prose prose--wide{% endblock %}
 
 {% block content %}
 				<div class="rr-gallery">
@@ -13,7 +16,7 @@
 					</p>
 {% if gallery.zip %}
 					<p class="rr-gallery-actions">
-					<a href="{{ gallery.zip.url }}" class="button icon solid fa-download" download="{{ gallery.zip.file }}">All photos (.zip, {{ gallery.zip.size_mb }} MB)</a>
+					<a href="{{ gallery.zip.url }}" class="button" download="{{ gallery.zip.file }}">{{ icon("download") }}All photos (.zip, {{ gallery.zip.size_mb }} MB)</a>
 					</p>
 {% endif %}
 {% if gallery.videos %}
@@ -32,8 +35,8 @@
 								</video>
 							</a>
 							<span class="rr-gallery-badge">&#9654; {{ v.duration }}</span>
-							<a class="rr-gallery-dl icon solid fa-download" href="{{ v.url }}" download="{{ v.file }}"
-							   title="Download original video ({{ v.size_mb }} MB)"><span class="label">Download {{ v.file }}</span></a>
+							<a class="rr-gallery-dl" href="{{ v.url }}" download="{{ v.file }}"
+							   title="Download original video ({{ v.size_mb }} MB)">{{ icon("download") }}<span class="visually-hidden">Download {{ v.file }}</span></a>
 						</figure>
 {% endfor %}
 					</div>
@@ -51,8 +54,8 @@
 								<img src="{{ p.thumb }}" alt="{{ gallery.alt }}, photo {{ p.index }}"
 								     loading="lazy" decoding="async" width="{{ p.w }}" height="{{ p.h }}" />
 							</a>
-							<a class="rr-gallery-dl icon solid fa-download" href="{{ p.original }}" download="{{ p.file }}"
-							   title="Download original ({{ p.size_mb }} MB)"><span class="label">Download {{ p.file }}</span></a>
+							<a class="rr-gallery-dl" href="{{ p.original }}" download="{{ p.file }}"
+							   title="Download original ({{ p.size_mb }} MB)">{{ icon("download") }}<span class="visually-hidden">Download {{ p.file }}</span></a>
 						</figure>
 {% endfor %}
 					</div>
@@ -64,11 +67,11 @@
 					</p>
 {% endif %}
 {% else %}
-					<p>Photos and videos will be posted here after the event.</p>
+					<p class="note">Photos and videos will be posted here after the event.</p>
 {% endif %}
 				</div>
 {% endblock %}
 
 {% block scripts %}
-	<script src="assets/js/gallery.js" defer></script>
+	<script src="{{ site.assets.gallery_js }}" defer></script>
 {% endblock %}

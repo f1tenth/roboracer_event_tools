@@ -27,6 +27,19 @@
 	}
 
 	/* ---- Lightbox ---- */
+	/* Icons as in templates/_icons.html: strokes on a 24 x 24 grid in the text colour. */
+	function svg(paths) {
+		return '<svg class="icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">' +
+			'<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+			paths + '</g></svg>';
+	}
+	var icons = {
+		download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+		close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
+		prev: svg('<path d="M15 5l-7 7 7 7"/>'),
+		next: svg('<path d="M9 5l7 7-7 7"/>')
+	};
+
 	var lb = document.createElement('div');
 	lb.className = 'rr-lb';
 	lb.hidden = true;
@@ -37,13 +50,13 @@
 		'<div class="rr-lb-bar">' +
 			'<span class="rr-lb-count"></span>' +
 			'<span class="rr-lb-name"></span>' +
-			'<a class="rr-lb-download icon solid fa-download" download>Download</a>' +
-			'<button type="button" class="rr-lb-btn rr-lb-close" aria-label="Close">&times;</button>' +
+			'<a class="rr-lb-download" download>' + icons.download + '<span class="rr-lb-download-text">Download</span></a>' +
+			'<button type="button" class="rr-lb-btn rr-lb-close" aria-label="Close">' + icons.close + '</button>' +
 		'</div>' +
 		'<div class="rr-lb-stage">' +
-			'<button type="button" class="rr-lb-btn rr-lb-nav rr-lb-prev" aria-label="Previous">&#8249;</button>' +
+			'<button type="button" class="rr-lb-btn rr-lb-nav rr-lb-prev" aria-label="Previous">' + icons.prev + '</button>' +
 			'<div class="rr-lb-media"></div>' +
-			'<button type="button" class="rr-lb-btn rr-lb-nav rr-lb-next" aria-label="Next">&#8250;</button>' +
+			'<button type="button" class="rr-lb-btn rr-lb-nav rr-lb-next" aria-label="Next">' + icons.next + '</button>' +
 		'</div>';
 	document.body.appendChild(lb);
 
@@ -51,6 +64,7 @@
 	var count = lb.querySelector('.rr-lb-count');
 	var name = lb.querySelector('.rr-lb-name');
 	var download = lb.querySelector('.rr-lb-download');
+	var downloadText = lb.querySelector('.rr-lb-download-text');
 	var closeBtn = lb.querySelector('.rr-lb-close');
 	var stage = lb.querySelector('.rr-lb-stage');
 	var current = -1;
@@ -82,7 +96,7 @@
 		name.textContent = data.name || '';
 		download.href = data.download;
 		download.setAttribute('download', data.name || '');
-		download.textContent = 'Download' + (data.size ? ' (' + data.size + ')' : '');
+		downloadText.textContent = 'Download' + (data.size ? ' (' + data.size + ')' : '');
 		download.title = 'Download the original file, full quality';
 
 		/* Warm the next photo so arrow navigation feels instant. */

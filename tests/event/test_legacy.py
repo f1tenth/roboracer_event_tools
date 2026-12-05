@@ -31,12 +31,17 @@ def test_converting_iros_reproduces_the_example(old_iros, example_dir, tmp_path)
     assert built == sorted(p.name for p in (example_dir / "pages").iterdir())
     for name in built:
         assert (out / "pages" / name).read_text() == (example_dir / "pages" / name).read_text(), name
-    # images, maps and tracks are carried over file for file
+    # images, maps and tracks are carried over file for file, except the banner: the old
+    # site's has the logos composed into it, the example ships the plain photo
+    # (PLAN.md, addendum A2), and the converter says so.
     for folder in ("images", "maps", "tracks"):
         ours = sorted(p.relative_to(out).as_posix() for p in (out / folder).rglob("*") if p.is_file())
         theirs = sorted(p.relative_to(example_dir).as_posix()
                         for p in (example_dir / folder).rglob("*") if p.is_file())
+        if folder == "images":
+            ours = [p.replace("images/banner.png", "images/banner.jpg") for p in ours]
         assert ours == theirs, folder
+    assert any(n.startswith("images/banner.png: the old site's banner has the logos composed") for n in notes)
     assert any("dropped settings" in n for n in notes)
     # The certification block goes to private/, never into event.json.
     assert (out / "private" / "certification.json").is_file()

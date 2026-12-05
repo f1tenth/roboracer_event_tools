@@ -45,14 +45,15 @@ def test_sections_and_fields_agree():
 
 def test_plan_sections_are_present():
     keys = {f.key for f in schema.FIELDS}
-    for key in ("event.conference_dates", "event.domain", "event.banner_logo_scale",
+    for key in ("event.conference_dates", "event.domain",
                 "home.format_text", "home.sponsors", "registration.show_participants",
                 "registration.open_date_override", "registration.close_date_override",
                 "results.intro_text", "results.show_placeholder", "resources.extra_markdown",
                 "schedule.groups", "schedule.days"):
         assert key in keys
     for dropped in ("results.youtube_stream_id", "sim_racing.timeline_url", "ui_scale",
-                    "schedule.csv_path", "registration.hide_participants", "event.cname"):
+                    "schedule.csv_path", "registration.hide_participants", "event.cname",
+                    "event.banner_logo_scale"):
         assert dropped not in keys
     assert len([k for k in keys if k.startswith("dates.offsets.")]) == 7
     assert len([k for k in keys if k.startswith("competition_days.")]) == 4 * 3
@@ -68,7 +69,6 @@ def test_defaults_validate_without_errors():
 def test_wrong_types_are_errors():
     s = schema.defaults()
     s["event"]["year"] = 2026
-    s["event"]["banner_logo_scale"] = "big"
     s["registration"]["status"] = "maybe"
     s["registration"]["show_participants"] = "yes"
     s["dates"]["offsets"]["qualification"] = 1.5
@@ -79,7 +79,7 @@ def test_wrong_types_are_errors():
     s["organizers"] = [{"name": "A", "image": 3}]
     found = wheres(errors(schema.validate(s)))
     assert found == {
-        "event.json: event.year", "event.json: event.banner_logo_scale",
+        "event.json: event.year",
         "event.json: registration.status", "event.json: registration.show_participants",
         "event.json: dates.offsets.qualification", "event.json: dates.race_day",
         "event.json: event.contact_email", "event.json: event.domain",
@@ -163,3 +163,14 @@ def test_doc_mentions_every_field_and_placeholder():
     for key in schema.PAGE_KEYS:
         assert f"`{key}`" in text
     assert "`scores`" in text
+
+
+def test_a_retired_setting_is_a_warning_and_is_dropped():
+    s = schema.defaults()
+    s["event"]["banner_logo_scale"] = float("nan")
+    problems = schema.validate(s)
+    retired = [p for p in problems if p.where == "event.json: event.banner_logo_scale"]
+    assert len(retired) == 1 and retired[0].level == "warning" and "no longer used" in retired[0].message
+    assert errors(problems) == []
+    assert "banner_logo_scale" not in schema.apply_defaults(s)["event"]
+    assert "banner_logo_scale" in s["event"], "the settings given are not changed"

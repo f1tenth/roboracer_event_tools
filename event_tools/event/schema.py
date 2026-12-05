@@ -215,10 +215,8 @@ FIELDS: tuple[Field, ...] = tuple([
           "As shown on the home page, without the year, e.g. September 27th - 30th."),
     Field("event.conference_url", "url", "", "Conference website"),
     Field("event.conference_logo", "path", "", "Conference logo",
-          "Shown on the home page and composed into the banner, e.g. `images/IROS.png`."),
-    Field("event.banner_logo_scale", "float", 1.0, "Banner logo scale",
-          "Height of the conference logo on the banner, relative to the Roboracer icon "
-          "(1.0 = same height).", maximum=10.0),
+          "Shown on the home page, over the hero photo and beside the introduction, e.g. "
+          "`images/IROS.png`."),
     Field("event.venue_name", "text", "Venue Name", "Venue"),
     Field("event.location", "text", "City, Country", "Location", "City and country of the venue."),
     Field("event.venue_url", "url", "", "Venue website"),
@@ -304,6 +302,14 @@ FIELDS: tuple[Field, ...] = tuple([
 ])
 
 FIELD_BY_KEY = {f.key: f for f in FIELDS}
+
+# Settings an earlier version of the format had: key -> why it went. `validate` reports
+# one as a warning (not an unknown key), and `apply_defaults` leaves it out, so the next
+# save drops it from event.json.
+RETIRED = {
+    "event.banner_logo_scale": "the banner composer is gone: the home page shows the plain "
+                               "photo and the conference logo separately",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -400,7 +406,8 @@ FILES = (
     ("bracket.json", "bracket format, seeds, timing, results source and results (optional)"),
     ("gallery.json", "photos and videos of the Photos page (optional)"),
     ("pages/*.md", "the event's own pages, e.g. `competition_rules.md` and `faq.md`"),
-    ("images/, maps/", "published as they are; `images/banner.png` is the site banner"),
+    ("images/, maps/", "published as they are; `images/banner.jpg` (or `images/banner.png`) is "
+                       "the photo behind the home page's hero: a plain photo, no logos on it"),
     ("private/", "never published: `certification.json`, form exports, emails"),
     ("tracks/", "working files for planning the track, not published"),
     ("docs/", "the built site, output of `event-tools build`"),
@@ -443,9 +450,14 @@ def apply_defaults(settings: dict) -> dict:
     """A copy of settings with every missing setting (and list item key) filled in.
 
     Keys the schema does not know are kept, so that saving never loses data;
-    `validate` reports them.
+    `validate` reports them. Retired keys (`RETIRED`) are left out.
     """
     out = copy.deepcopy(settings) if isinstance(settings, dict) else {}
+    for key in RETIRED:
+        parts = key.split(".")
+        parent = _get_path(out, ".".join(parts[:-1])) if len(parts) > 1 else out
+        if isinstance(parent, dict):
+            parent.pop(parts[-1], None)
     for f in FIELDS:
         missing = object()
         value = _get_path(out, f.key, missing)
@@ -646,7 +658,10 @@ def validate(settings: dict, where: str = "event.json") -> list[Problem]:
     def walk(data: dict, node: dict, prefix: str) -> None:
         for k, v in data.items():
             key = f"{prefix}{k}"
-            if k not in node:
+            if key in RETIRED:
+                problems.append(Problem("warning", f"{where}: {key}",
+                                        f"no longer used ({RETIRED[key]}); delete it"))
+            elif k not in node:
                 problems.append(Problem("error", f"{where}: {key}", "unknown key"))
             elif isinstance(node[k], dict):
                 if isinstance(v, dict):
@@ -659,7 +674,7 @@ def validate(settings: dict, where: str = "event.json") -> list[Problem]:
 
     float_keys = {f.key for f in FIELDS if f.type == "float"}
     for key in non_finite_numbers(settings):
-        if key not in float_keys:  # float fields say so themselves below
+        if key not in float_keys and key not in RETIRED:  # float fields say so themselves below
             problems.append(Problem("error", f"{where}: {key}", "must be a finite number"))
 
     for f in FIELDS:

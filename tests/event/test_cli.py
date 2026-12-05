@@ -1,4 +1,4 @@
-"""The command line: every command exists, stubs fail clearly, the toolkit is not written to."""
+"""The command line: every command exists, the toolkit is not written to."""
 
 from __future__ import annotations
 
@@ -18,8 +18,10 @@ def test_help_lists_every_command(capsys):
         cli.main(["--help"])
     assert info.value.code == 0
     out = capsys.readouterr().out
-    for command in ("new", "convert", "manage", "build", "serve", "check", "bracket", "banner"):
+    for command in ("new", "convert", "manage", "build", "serve", "check", "bracket"):
         assert f"    {command}" in out
+    # The banner composer is gone (PLAN.md, addendum A2).
+    assert "banner" not in out
     with pytest.raises(SystemExit):
         cli.main(["bracket", "--help"])
     out = capsys.readouterr().out
@@ -42,18 +44,11 @@ def test_check_defaults_to_the_current_folder(capsys, example_dir, monkeypatch):
     assert status == 0 and "no problems found" in out
 
 
-# Commands whose package is not written yet. `manage`, `serve` and the bracket
-# commands were on this list until their packages landed; they start servers or
-# write files now and are tested in tests/manager, tests/site and tests/bracket.
-@pytest.mark.parametrize("args, package", [
-    (["banner"], "WP6"),
-])
-def test_unwritten_commands_fail_clearly(capsys, example_copy, args, package):
-    status, out, err = run(capsys, *args, example_copy)
-    assert status == 2
-    assert out == ""
-    assert len(err.strip().splitlines()) == 1
-    assert package in err and err.startswith(f"event-tools {' '.join(args)}: ")
+def test_banner_is_not_a_command(capsys, example_copy):
+    with pytest.raises(SystemExit) as info:
+        cli.main(["banner", str(example_copy)])
+    assert info.value.code == 2
+    assert "invalid choice: 'banner'" in capsys.readouterr().err
 
 
 def test_build_into_a_folder(capsys, example_dir, tmp_path):
@@ -86,8 +81,3 @@ def test_errors_are_one_line(capsys, tmp_path):
     status, out, err = run(capsys, "build", tmp_path)
     assert status == 1 and "not an event folder" in err and len(err.strip().splitlines()) == 1
 
-
-def test_bad_logo_scale_is_a_usage_error(capsys, example_copy):
-    with pytest.raises(SystemExit) as info:
-        cli.main(["banner", str(example_copy), "--logo-scale", "-1"])
-    assert info.value.code == 2

@@ -1,80 +1,35 @@
 {% extends "base.html" %}
 {% macro links(items, sep) %}{% for item in items %}{{ sep if not loop.first }}{% if item.url %}<a href="{{ item.url }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}{% endfor %}{% endmacro %}
 
-{% block head %}
-	<style>
-		.tg {
-			border-collapse: collapse;
-			border-spacing: 0;
-		}
-
-		.tg td, .tg th {
-			border-color: black;
-			border-style: solid;
-			border-width: 1px;
-			font-family: Arial, sans-serif;
-			font-size: 14px;
-			overflow: hidden;
-			padding: 10px 5px;
-			word-break: normal;
-			color: #212931;
-			vertical-align: top;
-		}
-
-		.tg th {
-			background-color: #FFF;
-			font-weight: bold;
-		}
-
-		.tg th.date, .tg td.date {
-			text-align: left;
-		}
-
-		.tg th.what, .tg td.what {
-			text-align: center;
-		}
-
-		.tg tr.shaded td {
-			background-color: rgba(220, 220, 220, 0.25);
-		}
-
-		.tg tr:not(.shaded) td {
-			background-color: #FFF;
-		}
-
-		.tg td.date > span, .tg td.what > span.competition_day {
-			color: #000;
-		}
-
-		.tg .struck {
-			text-decoration: line-through;
-			color: #c00;
-		}
-	</style>
+{% block page_head %}
+		<header class="page-head">
+			<div class="container">
+				<h2 class="page-title">Timeline {{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</h2>
+				<h5 class="page-lead">Timeline is subject to change. Please follow announcements in our slack channel for the latest updates.</h5>
+			</div>
+		</header>
 {% endblock %}
 
+{% block body_class %}prose prose--medium{% endblock %}
+
 {% block content %}
-				<center>
-					<h2>Timeline {{ site.race_number }} Roboracer AUTONOMOUS Racing Competition</h2>
-
-					<h5>Timeline is subject to change. Please follow announcements in our slack channel for the latest updates.</h5>
-
-					<table class="tg">
-						<thead>
-							<tr>
-								<th class="date">DATE</th>
-								<th class="what">IN-PERSON COMPETITION</th>
-							</tr>
-						</thead>
-						<tbody>
+					<div class="table-scroll">
+						<table class="timeline">
+							<thead>
+								<tr>
+									<th class="timeline__date" scope="col">DATE</th>
+									<th scope="col">IN-PERSON COMPETITION</th>
+								</tr>
+							</thead>
+							<tbody>
 {% for row in timeline %}
-							<tr{% if row.shaded %} class="shaded"{% endif %}>
-								<td class="date"><span>{% if row.date.struck %}<span class="struck">{{ row.date.struck }}</span><br /><span>{{ row.date.text }}</span>{% else %}{{ row.date.text }}{% endif %}</span></td>
-								<td class="what"><span class="{{ row.kind }}">{{ links(row.title, ", ") }}</span>{% if row.links %}<br />
-									<span>{{ links(row.links, " ") }}</span>{% endif %}</td>
-							</tr>
+								<tr class="timeline__row is-{{ row.kind }}">
+									<td class="timeline__date">{% if row.date.struck %}<s class="struck">{{ row.date.struck }}</s><br /><span>{{ row.date.text }}</span>{% else %}{{ row.date.text }}{% endif %}</td>
+									<td class="timeline__what"><span class="timeline__title">{{ links(row.title, ", ") }}</span>{% if row.links %}<br />
+										<span class="timeline__links">{{ links(row.links, " ") }}</span>{% endif %}</td>
+								</tr>
 {% endfor %}
-						</tbody>
-					</table>
-				</center>
+							</tbody>
+						</table>
+					</div>
 {% endblock %}

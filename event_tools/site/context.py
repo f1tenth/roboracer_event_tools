@@ -26,11 +26,12 @@ from collections import Counter
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
+from .. import brand
 from .. import schedule as sched
 from ..bracket import render as bracket_render
 from ..event import schema
 from ..event.dates import computed_dates, date_problems
-from ..event.load import Event, markdown_placeholders, parse_front_matter, placeholders
+from ..event.load import Event, banner_file, markdown_placeholders, parse_front_matter, placeholders
 from . import markdown
 
 SITE_DIR = Path(__file__).resolve().parent
@@ -51,6 +52,21 @@ NUMBERED_TOP_LEVEL = 3
 # style.css numbers from h2 (its h1 is the unnumbered title level).
 NUMBERING_SHIFT = NUMBERED_TOP_LEVEL - 2
 NUMBERING_CSS = "assets/css/numbered-headings.css"
+# Where the brand layer (event_tools/brand) is copied in a built site, and the files of
+# it the pages link.
+BRAND_HREF = "assets/brand"
+FAVICON_ICO = "favicon.ico"   # a copy of the brand favicon at the site root
+ASSETS = {
+    "fonts_css": f"{BRAND_HREF}/fonts/fonts.css",
+    "tokens_css": f"{BRAND_HREF}/tokens.css",
+    "site_css": "assets/css/site.css",
+    "site_js": "assets/js/site.js",
+    "gallery_css": "assets/css/gallery.css",
+    "gallery_js": "assets/js/gallery.js",
+    "wordmark": f"{BRAND_HREF}/logo/{brand.LOGOS['wordmark-on-dark']}",
+    "favicon_svg": f"{BRAND_HREF}/logo/{brand.LOGOS['favicon']}",
+    "favicon_ico": FAVICON_ICO,
+}
 TO_BE_ANNOUNCED = "To be announced"
 
 # Navigation: (section, label, address). A page's section marks its item active.
@@ -65,14 +81,14 @@ NAV = (
     ("photos", "Photos", "photos.html"),
 )
 
-# Icons of the navigation: (label, address, icon classes). The event's contact email
-# is inserted after the website.
+# Community links of the footer: (label, address, icon name of templates/_icons.html).
+# The event's contact email is inserted after the website.
 SOCIAL = (
-    ("Twitter", "https://x.com/RoboRacerAi", "icon brands alt fa-twitter"),
-    ("Website", "https://roboracer.ai/", "icon solid solo fa-home"),
+    ("X (Twitter)", "https://x.com/RoboRacerAi", "x"),
+    ("Roboracer website", "https://roboracer.ai/", "website"),
     ("Slack", "https://join.slack.com/t/robo-racer/shared_invite/zt-2sfu4qr7p-3oe27mCnH98muwRR9uEAbg",
-     "icon brands alt fa-slack"),
-    ("GitHub", "https://github.com/f1tenth", "icon brands alt fa-github"),
+     "slack"),
+    ("GitHub", "https://github.com/f1tenth", "github"),
 )
 
 # Pages the toolkit provides: name -> (title, short title, section). Each has the
@@ -202,8 +218,7 @@ def site_context(event: Event, warnings: list[str] | None = None) -> dict:
     contact = _text(ev.get("contact_email"))
     social = [{"label": label, "url": url, "icon": icon} for label, url, icon in SOCIAL]
     if contact:
-        social.insert(2, {"label": "Email", "url": f"mailto:{contact}",
-                          "icon": "icon solid solo fa-envelope"})
+        social.insert(2, {"label": "Email", "url": f"mailto:{contact}", "icon": "email"})
     year = values["year"]
     return {
         "conference": values["conference"],
@@ -218,6 +233,9 @@ def site_context(event: Event, warnings: list[str] | None = None) -> dict:
         "domain": _text(ev.get("domain")),
         "nav": [{"section": sec, "label": label, "href": href} for sec, label, href in NAV],
         "social": social,
+        "assets": dict(ASSETS),
+        # The browser's interface colour on phones: the top bar's ink.
+        "theme_color": brand.token("rr-ink-950"),
         # Values of the placeholders, for the templates' Markdown filters.
         "placeholders": values,
     }
@@ -247,6 +265,8 @@ def home_context(event: Event, warnings: list[str]) -> dict:
         organizers.append(person)
     sim_on = sim.get("enabled") is True
     return {
+        # The hero's photo: images/banner.jpg, or images/banner.png ("" for none).
+        "banner": banner_file(event.dir),
         "format_text": markdown_text(home.get("format_text"), "event.json: home.format_text", warnings),
         "sim": ({"edition": _text(sim.get("edition")),
                  "website_url": safe_url(sim.get("website_url"), "event.json: sim_racing.website_url",
@@ -582,13 +602,17 @@ def rules_context(warnings: list[str]) -> dict:
 
 
 def numbering_css(warnings: list[str]) -> str:
-    """The rules' numbering stylesheet shifted to the site's heading levels ("" if missing)."""
+    """The rules' numbering stylesheet shifted to the site's heading levels ("" if missing).
+    Its comments (rules switched off, and the address of the post it came from) are left
+    out, so the built site names no other host."""
     try:
         css = (RULES_DIR / RULES_STYLESHEET).read_text(encoding="utf-8")
     except OSError:
         warnings.append(f"rules: {RULES_STYLESHEET} not found; headings are not numbered")
         return ""
-    return shift_headings(css, NUMBERING_SHIFT)
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"[ \t]+\n", "\n", css)
+    return shift_headings(re.sub(r"\n{3,}", "\n\n", css).strip() + "\n", NUMBERING_SHIFT)
 
 
 # ---------------------------------------------------------------------------

@@ -110,7 +110,7 @@ def test_orientation_override_and_meeting_link(example_event, set_setting):
     assert [link["text"] for link in row["links"]] == ["Slide", "Video"]
     assert row["links"][1]["url"] == ""
     html = pages(example_event)["timeline.html"]
-    assert '<span class="struck">August 26th, 11:00 AM - 12:00 PM ET</span>' in html
+    assert '<s class="struck">August 26th, 11:00 AM - 12:00 PM ET</s>' in html
     assert 'href="https://zoom.example/o1"' in html
 
 
@@ -166,7 +166,7 @@ def test_participants_shown(example_event, set_setting):
         "members": ", ".join(first["members"])}
     s = page_soup(example_event, "registration.html")
     section = s.find("div", class_="participants")
-    assert "display:none" not in section.get("style", "")
+    assert not section.has_attr("hidden")
     rows = section.find("tbody").find_all("tr")
     assert len(rows) == len(example_event.teams)
     assert rows[0].find_all("td")[2].get_text() == ", ".join(first["members"])
@@ -176,7 +176,7 @@ def test_participants_hidden(example_event):
     assert example_event.settings["registration"]["show_participants"] is False
     s = page_soup(example_event, "registration.html")
     section = s.find("div", class_="participants")
-    assert "display:none" in section["style"]
+    assert section.has_attr("hidden")
     assert section.find("h3", id="participants") is not None
     assert section.find("tbody").find_all("tr") == []
     assert example_event.teams[0]["members"][0] not in str(s)
@@ -185,7 +185,7 @@ def test_participants_hidden(example_event):
 def test_registration_open(example_event, set_setting):
     set_setting(example_event.settings, "registration.status", "open")
     s = page_soup(example_event, "registration.html")
-    buttons = {a.get_text(): a.get("href") for a in s.select("center.actions a.button")}
+    buttons = {a.get_text(): a.get("href") for a in s.select("main .actions a.button")}
     reg = example_event.settings["registration"]
     assert buttons == {"Registration Open": reg["form_link"], "Submit Video": reg["video_demo_form_link"],
                        "Submit Hardware List": reg["hardware_list_form_link"]}
@@ -196,16 +196,17 @@ def test_registration_open_without_links(example_event, set_setting):
     set_setting(example_event.settings, "registration.form_link", "")
     set_setting(example_event.settings, "registration.video_demo_form_link", "")
     s = page_soup(example_event, "registration.html")
-    buttons = {a.get_text(): a.get("href") for a in s.select("center.actions a.button")}
+    buttons = {a.get_text(): a.get("href") for a in s.select("main .actions a.button")}
     assert buttons == {"Registration Closed": None, "Submit Video": None,
                        "Submit Hardware List": example_event.settings["registration"]["hardware_list_form_link"]}
 
 
 def test_registration_closed(example_event):
     s = page_soup(example_event, "registration.html")
-    buttons = s.select("center.actions a.button")
+    buttons = s.select("main .actions a.button")
     assert [a.get_text() for a in buttons] == ["Registration Closed", "Submit Video", "Submit Hardware List"]
-    assert all(a.get("href") is None and "pointer-events: none" in a["style"] for a in buttons)
+    assert all(a.get("href") is None and "is-disabled" in a["class"] and a["aria-disabled"] == "true"
+               for a in buttons)
 
 
 def test_fee_note(example_event, set_setting):
@@ -242,9 +243,13 @@ def test_results_holds_the_bracket_block(example_event):
 def test_conference_logo(example_event, set_setting):
     assert context(example_event)["home"]["logo"] == {"src": "images/IROS.png",
                                                       "url": "https://2026.ieee-iros.org"}
+    s = page_soup(example_event, "index.html")
+    # Over the hero photo, and in the introduction where the old site had it
+    assert [a["href"] for a in s.select("a.logo-plate")] == ["https://2026.ieee-iros.org"] * 2
+    assert [img["src"] for img in s.select("a.logo-plate img")] == ["images/IROS.png"] * 2
     set_setting(example_event.settings, "event.conference_logo", "")
     assert context(example_event)["home"]["logo"] is None
-    assert 'class="image main"' not in pages(example_event)["index.html"]
+    assert "logo-plate" not in pages(example_event)["index.html"]
 
 
 def test_organizers(example_event, set_setting):
@@ -258,7 +263,7 @@ def test_organizers(example_event, set_setting):
 
 def test_sponsors(example_event, set_setting):
     s = page_soup(example_event, "index.html")
-    logos = s.select(".sponsor-logos a.sponsor-logo")
+    logos = s.select(".sponsor-row a.sponsor-row__item")
     assert [(a["href"], a.img["src"], a.img["alt"]) for a in logos] == [
         ("https://tier4.co.jp/en/", "images/sponsors/tierIV.png", "TIER IV"),
         ("https://autoware.org/", "images/sponsors/autoware.png", "Autoware")]
@@ -268,25 +273,35 @@ def test_sponsors(example_event, set_setting):
 
 def test_venue_without_link(example_event, set_setting):
     set_setting(example_event.settings, "event.venue_url", "")
-    intro = page_soup(example_event, "index.html").find("div", id="intro")
-    assert intro.find("a", class_="fa-globe-europe") is None
-    assert "David L. Lawrence Convention Center, Pittsburgh, PA, United States" in intro.get_text()
+    hero = page_soup(example_event, "index.html").find("section", class_="hero")
+    assert hero.find("a", string="David L. Lawrence Convention Center") is None
+    assert "David L. Lawrence Convention Center, Pittsburgh, PA, United States" in hero.get_text()
 
 
-def test_contact_email_in_navigation(example_event, set_setting):
+def test_contact_email_in_the_footer(example_event, set_setting):
     s = page_soup(example_event, "faq.html")
-    assert s.select_one('#nav a[href="mailto:contact@roboracer.ai"]') is not None
+    email = s.select_one('.site-footer__social a[href="mailto:contact@roboracer.ai"]')
+    assert email is not None and email.get_text() == "Email" and email.find("svg") is not None
     set_setting(example_event.settings, "event.contact_email", "")
-    labels = [a.get_text() for a in page_soup(example_event, "faq.html").select("#nav .icons a")]
-    assert labels == ["Twitter", "Website", "Slack", "GitHub"]
+    labels = [a.get_text() for a in page_soup(example_event, "faq.html").select(".site-footer__social a")]
+    assert labels == ["X (Twitter)", "Roboracer website", "Slack", "GitHub"]
 
 
-def test_active_navigation_item(example_event):
+def test_navigation_lists_the_eight_pages_and_marks_the_current_one(example_event):
     html = pages(example_event)
-    for name, label in (("index.html", "About"), ("faq.html", "Race Resources"),
-                        ("registration.html", "Registration"), ("photos.html", "Photos")):
-        active = BeautifulSoup(html[name], "html.parser").select("#nav .links li.active")
-        assert [li.get_text(strip=True) for li in active] == [label], name
+    eight = ["About", "Timeline", "Schedule", "Race Resources", "Getting Started", "Registration",
+             "Results", "Photos"]
+    for name, label, current in (("index.html", "About", "page"), ("faq.html", "Race Resources", "true"),
+                                 ("rules.html", "Race Resources", "true"),
+                                 ("registration.html", "Registration", "page"),
+                                 ("photos.html", "Photos", "page")):
+        soup = BeautifulSoup(html[name], "html.parser")
+        links = soup.select("header.site-bar nav#site-nav a")
+        assert [a.get_text() for a in links] == eight, name
+        assert [a["href"] for a in links] == [href for _, _, href in ctx_mod.NAV], name
+        marked = [(a.get_text(), a["aria-current"]) for a in links if a.has_attr("aria-current")]
+        assert marked == [(label, current)], name
+        assert soup.select_one("a.site-brand")["href"] == "index.html"
 
 
 def test_gallery(example_event):
@@ -317,14 +332,14 @@ def test_orientation_resources(example_event, set_setting):
 
 def test_extra_resources_continue_the_list(example_event, set_setting):
     s = page_soup(example_event, "race_resources.html")
-    lists = s.select("section.post ul")
+    lists = s.select("main ul")
     assert len(lists) == 1
     assert [a["href"] for a in lists[0].find_all("a")][:4] == [
         "rules.html", "competition_rules.html", "faq.html",
         example_event.settings["orientation_1"]["slides_link"]]
     set_setting(example_event.settings, "resources.extra_markdown", "")
     s = page_soup(example_event, "race_resources.html")
-    assert len(s.select("section.post li")) == 4
+    assert len(s.select("main li")) == 4
 
 
 def test_starter_context(starter_event):
@@ -354,9 +369,9 @@ def test_schedule_uses_team_names(tmp_path):
     assert schedule["days"][0]["bookings"][0]["rows"] == [{"slot": 1, "time": "09:00 - 09:20",
                                                           "team": "Team Alpha"}]
     assert "team-a" not in str(schedule)
-    html = pages(event)["race_schedule.html"]
-    assert '<h5 id="sunday-may-30">Sunday, May 30</h5>' in html
-    assert '<h4 id="practice-groups">Practice Groups</h4>' in html
+    soup = BeautifulSoup(pages(event)["race_schedule.html"], "html.parser")
+    assert soup.find("h5", id="sunday-may-30").get_text() == "Sunday, May 30"
+    assert soup.find("h4", id="practice-groups").get_text() == "Practice Groups"
 
 
 def test_page_titles(example_event):
