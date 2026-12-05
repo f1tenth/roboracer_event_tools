@@ -70,6 +70,9 @@ class Event:
     # to the event folder ("event.json", "pages/faq.md"). Pass it back to a save
     # function as expected_mtime.
     mtimes: dict[str, float] = field(default_factory=dict)
+    # Why private/certification.json could not be read (then `private` is None): a
+    # broken private file never stops the public data from loading. `check` reports it.
+    private_error: str | None = None
 
     def path(self, relative: str) -> Path:
         """A path inside the event folder. Raises ValueError for one that leaves it."""
@@ -266,7 +269,13 @@ def load_event(event_dir) -> Event:
         raise EventError(f'{TEAMS_FILE}: must be an object with a "teams" list')
     bracket = optional(BRACKET_FILE)
     gallery = optional(GALLERY_FILE)
-    private = optional(PRIVATE_FILE)
+    private_error = None
+    try:
+        private = optional(PRIVATE_FILE)
+    except EventError as e:
+        private, private_error = None, str(e)
+    if private is not None and not isinstance(private, dict):
+        private, private_error = None, f"{PRIVATE_FILE}: must hold one JSON object"
 
     pages = []
     for p in page_files(d):
@@ -286,6 +295,7 @@ def load_event(event_dir) -> Event:
         pages=pages,
         private=private if isinstance(private, dict) else None,
         mtimes=mtimes,
+        private_error=private_error,
     )
 
 
@@ -661,6 +671,9 @@ def _check_bracket(data, team_ids: set[str], problems: list[Problem]) -> None:
                     err("results_source.sheet_names", "every key must be a team name (text)")
                 else:
                     known_team(tid, f"results_source.sheet_names.{name}")
+    if "sheet_code" in source and not (isinstance(source["sheet_code"], str)
+                                       and re.fullmatch(r"[0-9a-f]{8}", source["sheet_code"])):
+        err("results_source.sheet_code", "must be the structure code, 8 hex digits (written by bracket sheet)")
     if "structure" in data and data["structure"] is not None and not isinstance(data["structure"], str):
         err("structure", "must be text or null")
     if "order" in data and data["order"] is not None and not (
@@ -750,7 +763,7 @@ def _check_gallery(d: Path, data, problems: list[Problem]) -> None:
                                             f"{folder}/{name} not found"))
 
 
-def _check_schedule(d: Path, problems: list[Problem]) -> None:
+def _check_schedule(d: Path, problems: list[Problem], settings: dict | None = None) -> None:
     p = d / SCHEDULE_FILE
     if not p.is_file():
         return
@@ -766,6 +779,64 @@ def _check_schedule(d: Path, problems: list[Problem]) -> None:
         problems.append(Problem("error", SCHEDULE_FILE, "header lacks the columns "
                                 + ", ".join(missing) + " (expected: "
                                 + ",".join(schema.SCHEDULE_COLUMNS) + ")"))
+        return
+    _check_schedule_dates(p, settings, problems)
+
+
+def _schedule_lines(path: Path) -> list[int]:
+    """The line each row of schedule.load_schedule_csv starts on (the header is line 1;
+    a row with no session, team, start, end or notes is a spacer, as there)."""
+    from .. import schedule
+    lines: list[int] = []
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.reader(f)
+        header = [h.strip().lower() for h in next(reader, [])]
+        prev_end = reader.line_num
+        for cells in reader:
+            start_line, prev_end = prev_end + 1, reader.line_num
+
+            def get(col: str) -> str:
+                i = header.index(col.lower()) if col.lower() in header else None
+                return cells[i].strip() if i is not None and i < len(cells) else ""
+
+            start, end = schedule.normalize_time(get("Start")), schedule.normalize_time(get("End"))
+            if any((get("Session"), get("Team"), start, end, get("Notes"))):
+                lines.append(start_line)
+    return lines
+
+
+def _check_schedule_dates(path: Path, settings: dict | None, problems: list[Problem]) -> None:
+    """The date problems of schedule.csv, as the Schedule section reports them
+    (schedule.date_problems is the one check of schedule dates)."""
+    from .. import schedule
+    try:
+        rows = schedule.load_schedule_csv(path)
+        lines = _schedule_lines(path)
+    except (OSError, UnicodeDecodeError, csv.Error, ValueError) as e:
+        problems.append(Problem("error", SCHEDULE_FILE, f"cannot read ({e})"))
+        return
+    if len(lines) != len(rows):        # cannot happen while the two rules match
+        lines = [None] * len(rows)
+    for found in schedule.date_problems(rows, settings):
+        line = lines[found["index"]]
+        where = f"{SCHEDULE_FILE}: line {line}" if line else SCHEDULE_FILE
+        problems.append(Problem(found["level"], where, found["message"]))
+
+
+def _check_private_folder(d: Path, problems: list[Problem]) -> None:
+    """private/ holds names and emails: on POSIX it should be readable by its owner only.
+    (The Event Manager tightens it to 0700 when it starts; the command line does not.)"""
+    if os.name != "posix":
+        return
+    p = d / "private"
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return
+    if stat.S_ISDIR(st.st_mode) and st.st_mode & 0o077:
+        problems.append(Problem("warning", "private/", f"can be read by others than its owner "
+                                f"(mode {stat.S_IMODE(st.st_mode):o}); it holds names and emails: "
+                                "run chmod 700 private (the Event Manager does it when it starts)"))
 
 
 def _check_settings_files(d: Path, settings: dict, problems: list[Problem]) -> None:
@@ -886,7 +957,8 @@ def check(event_dir) -> list[Problem]:
             if tid not in team_ids:
                 problems.append(Problem("warning", f"{EVENT_FILE}: schedule.groups.{tid}",
                                         "not a team id in teams.json"))
-    _check_schedule(d, problems)
+    _check_schedule(d, problems, settings)
+    _check_private_folder(d, problems)
     _check_pages(d, problems)
     for rel in symbolic_links(d):
         problems.append(Problem("error", rel, "is a symbolic link: the tools never follow links "
@@ -911,8 +983,24 @@ def banner_file(event_dir) -> str:
 # Saving
 # ---------------------------------------------------------------------------
 
-def _atomic_write(path: Path, text: str, expected_mtime: float | None, private: bool = False) -> float:
-    if expected_mtime is not None:
+def _create_only(expected_mtime) -> bool:
+    """expected_mtime is the manager's ABSENT: the file must not exist yet."""
+    if expected_mtime is None or isinstance(expected_mtime, (int, float)):
+        return False
+    from ..manager.files import ABSENT  # here, not at the top: manager.files imports this module
+    if expected_mtime is ABSENT:
+        return True
+    raise TypeError(f"expected_mtime must be a number, None or ABSENT, not {expected_mtime!r}")
+
+
+def _atomic_write(path: Path, text: str, expected_mtime, private: bool = False) -> float:
+    """expected_mtime: None writes in any case, a number refuses (ChangedOnDisk) a file
+    changed since, and `manager.files.ABSENT` refuses a file that exists."""
+    create_only = _create_only(expected_mtime)
+    if create_only:
+        if path.exists() or path.is_symlink():
+            raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten")
+    elif expected_mtime is not None:
         try:
             current = path.stat().st_mtime
         except FileNotFoundError:
@@ -920,6 +1008,8 @@ def _atomic_write(path: Path, text: str, expected_mtime: float | None, private: 
         if current != expected_mtime:
             raise ChangedOnDisk(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if private and os.name == "posix":
+        os.chmod(path.parent, 0o700)    # private/ is readable by its owner only
     try:
         mode = path.stat().st_mode & 0o777
     except FileNotFoundError:
@@ -931,7 +1021,19 @@ def _atomic_write(path: Path, text: str, expected_mtime: float | None, private: 
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        if not create_only:
+            os.replace(tmp, path)
+        else:
+            try:
+                os.link(tmp, path)          # fails, atomically, when path exists
+            except FileExistsError:
+                raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten") from None
+            except OSError:                 # no hard links on this file system
+                if path.exists():
+                    raise ChangedOnDisk(path, f"{path} exists now; it was not overwritten") from None
+                os.replace(tmp, path)
+            else:
+                os.unlink(tmp)
     except BaseException:
         try:
             os.unlink(tmp)

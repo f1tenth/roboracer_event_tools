@@ -10,13 +10,16 @@ link safety with offline heuristics, and produces the data needed for the
 Certification tab and the website participants table.
 
 A team is *certified* when it has a matched registration AND its video demo and
-hardware list have both been hand-ticked as satisfied.
+hardware list have both been hand-ticked as satisfied. A tick may record the submission
+it approved (`video_submission`, `hardware_submission`); it then holds only while that
+submission is the one that counts.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -98,19 +101,28 @@ _IPV4_RE = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 # ---------------------------------------------------------------------------
 
 def normalize_team_name(name: str) -> str:
-    """Return a stable canonical key for a team name.
+    """Return a stable canonical key for a team name, in any script.
 
-    Lowercases, drops parentheticals like ``(tentative)``, strips punctuation
-    and separators, and collapses whitespace so that ``AIR UOP (tentative)``,
-    ``AIR UOP`` and ``air-uop`` all collapse to the same key.
+    NFKC-normalizes and case-folds, drops parentheticals like ``(tentative)``, and
+    turns every run of characters that are neither letters nor digits (of any script;
+    combining marks stay with their letters) into one space, so that
+    ``AIR UOP (tentative)``, ``AIR UOP`` and ``air-uop`` all collapse to the same key
+    while ``清华 Racing`` and ``北大 Racing`` stay apart. For ASCII names the key is the
+    same as it always was. A name with no letter or digit at all gets ``team `` and a
+    short hash of its NFKC form; only an empty name gives ``""``.
     """
     if name is None:
         return ""
-    s = str(name).strip().lower()
+    text = unicodedata.normalize("NFKC", str(name)).strip()
+    if not text:
+        return ""
+    s = unicodedata.normalize("NFC", text.casefold())
     s = re.sub(r"\([^)]*\)", " ", s)  # drop parentheticals
-    s = re.sub(r"[^a-z0-9]+", " ", s)  # punctuation/separators -> space
+    s = "".join(ch if unicodedata.category(ch)[0] in "LNM" else " " for ch in s)
     s = re.sub(r"\s+", " ", s).strip()
-    return s
+    if s:
+        return s
+    return "team " + hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
 
 
 def normalize_email(email: str) -> str:
@@ -337,6 +349,10 @@ class Team:
     video_satisfied: bool = False
     hardware_satisfied: bool = False
     manual: bool = False  # added by hand rather than from a CSV
+    # A tick that approved another submission than the one that counts now (a newer
+    # one arrived): the requirement is no longer satisfied.
+    video_stale: bool = False
+    hardware_stale: bool = False
 
     @property
     def registration_matched(self) -> bool:
@@ -400,9 +416,80 @@ def _make_submission_id(form: str, ts_raw: str, email: str, link: str) -> str:
     return f"{form}-{digest[:10]}"
 
 
+class ExportHeaderError(ValueError):
+    """A form export whose columns are not in the order they are read in."""
+
+
+# The columns read by position, as the messages name them.
+EXPECTED_COLUMNS = {
+    FORM_REGISTRATION: ("Timestamp", "name", "email address", "affiliation", "(any question)",
+                        "other team members", "team name"),
+    FORM_VIDEO: ("Timestamp", "name", "email address", "team name", "video link"),
+    FORM_HARDWARE: ("Timestamp", "name", "email address", "team name", "hardware list"),
+}
+_EXPORT_LABELS = {FORM_REGISTRATION: "registration", FORM_VIDEO: "video submission",
+                  FORM_HARDWARE: "hardware list"}
+_SAMPLE = 50   # rows looked at to recognise a column
+
+
+def _column_values(df, idx: int) -> list[str]:
+    values = df.iloc[:_SAMPLE, idx].tolist()
+    return [v.strip() for v in values if isinstance(v, str) and v.strip()]
+
+
+def _mostly(values: list[str], test) -> bool:
+    return sum(1 for v in values if test(v)) * 2 >= len(values)
+
+
+def _is_email(value: str) -> bool:
+    return "@" in value and not re.search(r"\s", value)
+
+
+def _layout_ok(df, form: str) -> bool:
+    """The columns of df hold what the loader reads there (judged by their content,
+    so the forms may ask their questions in any language)."""
+    if df.shape[1] < len(EXPECTED_COLUMNS[form]):
+        return False
+    if df.empty:
+        return True
+    stamps = _column_values(df, 0)
+    if stamps and not _mostly(stamps, lambda v: _to_dt(v) is not None):
+        return False
+    for idx in (1, 6 if form == FORM_REGISTRATION else 3):    # the name, the team name
+        values = _column_values(df, idx)
+        if values and _mostly(values, _is_email):
+            return False
+    mails = _column_values(df, 2)
+    return not mails or _mostly(mails, _is_email)
+
+
+def _short_header(text) -> str:
+    text = re.sub(r"[^\s,;]+@[^\s,;]+", "[email address]", str(text)).strip()
+    return text if len(text) <= 40 else text[:39] + "…"
+
+
+def _checked(df, form: str, path):
+    """df ready to be read by position. Google's own "Email Address" column (added
+    right after the timestamp when a form collects addresses) is skipped; any other
+    difference raises ExportHeaderError naming the expected and the found columns."""
+    if _layout_ok(df, form):
+        return df
+    headers = [str(c) for c in df.columns]
+    if len(headers) > 1 and "mail" in headers[1].casefold():
+        rest = df.drop(columns=df.columns[1])
+        if _layout_ok(rest, form):
+            return rest
+    shown = [_short_header(h) for h in headers[:12]] + (["…"] if len(headers) > 12 else [])
+    raise ExportHeaderError(
+        f"The {_EXPORT_LABELS[form]} export {Path(path).name} does not have its columns in the "
+        f"order they are read in. Expected: {' | '.join(EXPECTED_COLUMNS[form])}. "
+        f"Found: {' | '.join(shown)}. Keep the form's questions in this order; Google's own "
+        "\"Email Address\" column (added when a form collects addresses) is recognised and skipped.")
+
+
 def load_registrations(path: str | Path) -> list[Registration]:
     """Load the registration CSV (columns by position: 0..6)."""
-    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    df = _checked(pd.read_csv(path, dtype=str, keep_default_na=False), FORM_REGISTRATION, path)
     regs: list[Registration] = []
     for _, row in df.iterrows():
         ts_raw = _cell(row, 0)
@@ -433,7 +520,7 @@ def load_registrations(path: str | Path) -> list[Registration]:
 
 def _load_submissions(path: str | Path, form: str) -> list[Submission]:
     """Load a video/hardware CSV (columns: 0 ts, 1 name, 2 email, 3 team, 4 link)."""
-    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    df = _checked(pd.read_csv(path, dtype=str, keep_default_na=False), form, path)
     subs: list[Submission] = []
     for _, row in df.iterrows():
         ts_raw = _cell(row, 0)
@@ -514,10 +601,12 @@ def _match_submission(
     return own_key or f"_unmatched_{sub.submission_id}", "No registration match"
 
 
-def _latest(subs: list[Submission]) -> Submission | None:
-    if not subs:
+def _latest(subs: list[Submission], chosen: set[str] | frozenset = frozenset()) -> Submission | None:
+    """The submission that counts: the latest, or the latest of those chosen by hand."""
+    pool = [s for s in subs if s.submission_id in chosen] or subs
+    if not pool:
         return None
-    return max(subs, key=lambda s: (s.timestamp or datetime.min))
+    return max(pool, key=lambda s: (s.timestamp or datetime.min))
 
 
 def teams_from_config(certc: dict) -> list[Team]:
@@ -575,7 +664,12 @@ def build_teams(
     ``overrides`` may contain:
       - ``submission_links``: {submission_id: team_key}  (manual re-link)
       - ``ignored_submissions``: [submission_id, ...]    (drop as redundant)
-    ``ticks`` maps team_key -> {"video_satisfied": bool, "hardware_satisfied": bool}.
+      - ``chosen_submissions``: [submission_id, ...]     (counts instead of the latest)
+    ``ticks`` maps team_key -> {"video_satisfied": bool, "hardware_satisfied": bool,
+      "video_submission": id, "hardware_submission": id}. A recorded submission id
+      makes the tick hold only while that submission counts (else the team's
+      ``video_stale``/``hardware_stale`` is set); None or no record means the tick holds
+      whatever counts (a manual team, or a state file older than the record).
     ``member_overrides`` maps team_key -> {"added": [[name, email], ...],
       "removed": [name-or-email-token, ...]} (applied after assembly).
     ``manual_teams`` is a list of hand-added team dicts (treated as registered).
@@ -648,9 +742,18 @@ def build_teams(
         else:
             team.all_hardware.append(sub)
 
+    chosen = set(overrides.get("chosen_submissions", []))
     for team in teams.values():
-        team.latest_video = _latest(team.all_video)
-        team.latest_hardware = _latest(team.all_hardware)
+        team.latest_video = _latest(team.all_video, chosen)
+        team.latest_hardware = _latest(team.all_hardware, chosen)
+        tick = ticks.get(team.team_key)
+        if isinstance(tick, dict):
+            for form, counted in ((FORM_VIDEO, team.latest_video), (FORM_HARDWARE, team.latest_hardware)):
+                approved = tick.get(f"{form}_submission")
+                if approved and getattr(team, f"{form}_satisfied") and (
+                        counted is None or counted.submission_id != approved):
+                    setattr(team, f"{form}_satisfied", False)
+                    setattr(team, f"{form}_stale", True)
         # Fall back to a readable name from a submission if no registration.
         if not team.display_name:
             src = team.latest_video or team.latest_hardware

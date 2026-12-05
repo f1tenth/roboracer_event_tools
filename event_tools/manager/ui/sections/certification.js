@@ -164,6 +164,9 @@ export async function mount(element, context) {
 
   async function loadState() {
     const st = await context.route.get("state");
+    ui.broken = st.broken;
+    ui.mtime = st.mtime;
+    if (st.broken) return;
     ui.saved = clone(st.config);
     ui.work = clone(st.config);
     ui.mtime = st.mtime;
@@ -353,7 +356,36 @@ export async function mount(element, context) {
       missing.length ? ` No export chosen for ${missing.join(" and ")}.` : "",
       c.ignored ? ` ${plural(c.ignored, "submission")} ignored.` : "",
       " Candidates have both a video and a hardware list; a candidate is certified once both are ticked and it is matched to a registration."));
+    if (r.orphans.length) summary.append(orphanCard(r.orphans));
     if (ui.lastExport) summary.append(h("p", { class: "cert-note" }, ui.lastExport));
+  }
+
+  /** Decisions whose team key matches no registered team (a team renamed in a later
+   * export), with a way to attach them to the team they belong to. */
+  function orphanCard(list) {
+    const regs = ui.result.registrations;
+    return h("div", { class: "cert-note", role: "region", "aria-label": "Decisions without a team" },
+      h("p", {}, h("strong", {}, `${plural(list.length, "team key")} with decisions ${list.length === 1 ? "matches" : "match"} no registered team.`),
+        " A team was probably renamed in a later export. Attach the decisions to the team they belong to: "
+        + "they move there, and the team keeps the id it was published under."),
+      h("ul", { class: "problem-list" }, list.map((o) => {
+        const what = [];
+        const ticked = ["video", "hardware"].filter((f) => o.ticks[f]);
+        if (ticked.length) what.push(`ticks (${ticked.join(", ")})`);
+        if (o.members.added || o.members.removed) what.push(`member edits (${o.members.added} added, ${o.members.removed} removed)`);
+        if (o.links) what.push(plural(o.links, "manual link"));
+        const id = `cert-attach-${o.key}`;
+        const sel = h("select", { id, "data-fk": `attach-${o.key}` }, h("option", { value: "" }, "Attach to…"),
+          regs.map((x) => h("option", { value: x.key }, x.name)));
+        const attach = h("button", { type: "button", class: "btn small", "data-fk": `attach-btn-${o.key}` }, "Attach");
+        attach.addEventListener("click", () => {
+          if (!sel.value) { context.message("Choose the team first.", "warning"); return; }
+          act({ type: "attach", from: o.key, to: sel.value });
+        });
+        return h("li", { class: "warning" }, h("code", {}, o.key), `: ${what.join(", ") || "decisions"}.`,
+          h("div", { class: "cert-link-row" },
+            h("label", { class: "sr-only", for: id }, `Team for the decisions of ${o.key}`), sel, attach));
+      })));
   }
 
   // Team list
@@ -363,7 +395,10 @@ export async function mount(element, context) {
 
   function statusText(t) {
     if (t.status === "certified") return "Certified";
-    if (t.status === "waiting") return `Waiting for ${t.waiting_for.map((w) => WAITING[w]).join(", ")}`;
+    if (t.status === "waiting") {
+      return `Waiting for ${t.waiting_for.map((w) => WAITING[w]).join(", ")}`
+        + (t.notes.length ? " (newer submission since the tick)" : "");
+    }
     return `Not considered: ${t.reason.toLowerCase()}`;
   }
 
@@ -474,10 +509,19 @@ export async function mount(element, context) {
       disabled: (!ticked && !subs.length && !t.manual) || null });
     tick.addEventListener("change", () => act({ type: "tick", team: t.key, form, value: tick.checked }));
     const headingId = `cert-form-${form}`;
+    let stale = null;
+    if (t.stale[form]) {
+      const approved = [...subs, ...ignored].find((s) => s.id === t.reviewed[form]);
+      stale = h("p", { class: "cert-note", role: "status" },
+        `The tick approved the ${label.toLowerCase()} ${approved ? `of ${approved.when}` : "submitted earlier"}; `
+        + "a newer one was submitted after the tick, so it no longer counts. Check the one that counts now and tick again "
+        + "(or ignore the newer one).");
+    }
     return h("section", { class: "cert-block cert-form", "aria-labelledby": headingId },
       h("div", { class: "cert-form-head" },
         h("h3", { id: headingId }, label),
         h("label", { class: `cert-tick${ticked ? " on" : ""}`, for: tickId }, tick, `${label} satisfied`)),
+      stale,
       counted ? subCard(t, counted, { counted: true })
         : h("p", { class: "muted" }, t.manual ? "Added by hand: no submission needed." : `No ${label.toLowerCase()} submitted.`),
       others.length ? details(`older-${t.key}-${form}`, `${plural(others.length, "other submission")} (only one counts)`,
@@ -735,47 +779,75 @@ export async function mount(element, context) {
     try {
       pub = await context.route.get("publish/preview");
     } catch (e) { fail("No preview", e); return; }
+    if (!pub.available) {
+      openDialog("Publishing is not available", [
+        h("p", { class: "cert-error" }, pub.reason),
+        h("p", { class: "muted" }, "teams.json is left exactly as it is."),
+      ], [closeBtn("Close")]);
+      return;
+    }
     const allNames = h("input", { type: "checkbox", id: "cert-pub-members", checked: true });
-    const rowChecks = new Map();
-    const keepChecks = new Map();
+    const takes = new Map();      // team key -> "take the registration's values" box
+    const nameBoxes = new Map();  // team key -> "publish member names" box (new teams)
+    const removes = new Map();    // id -> "remove" box
+    const show = (f, v) => (f === "members" ? (v.length ? v.join(", ") : "(none)") : (v || "(none)"));
+    const valueCell = (t, f) => {
+      if (!t.existing) return h("td", {}, show(f, t.registration[f]));
+      if (!t.differs.includes(f)) return h("td", {}, show(f, t.current[f]));
+      return h("td", {}, h("div", {}, show(f, t.current[f])),
+        h("div", { class: "muted" }, `Registration: ${show(f, t.registration[f])}`));
+    };
     const rows = pub.teams.map((t) => {
-      const cb = h("input", { type: "checkbox", checked: true, "aria-label": `Publish the member names of ${t.name}` });
-      rowChecks.set(t.key, cb);
-      const names = h("span", { class: "cert-pub-names" }, t.members.length ? t.members.join(", ") : "(none on file)");
-      const sync = () => names.classList.toggle("off", !(allNames.checked && cb.checked));
-      cb.addEventListener("change", sync);
-      allNames.addEventListener("change", () => { cb.disabled = !allNames.checked; sync(); });
+      const title = (t.current && t.current.name) || t.registration.name;
+      let choice;
+      if (!t.existing) {
+        const cb = h("input", { type: "checkbox", checked: true, "aria-label": `Publish the member names of ${title}` });
+        nameBoxes.set(t.key, cb);
+        allNames.addEventListener("change", () => { cb.disabled = !allNames.checked; });
+        choice = h("label", { class: "cert-pub-member" }, cb, "with member names");
+      } else if (t.differs.length) {
+        const cb = h("input", { type: "checkbox", "aria-label": `Take the registration's values for ${title}` });
+        takes.set(t.key, cb);
+        choice = h("label", { class: "cert-pub-member" }, cb, `take the registration's ${t.differs.join(", ")}`);
+      } else {
+        choice = h("span", { class: "muted" }, "as registered");
+      }
       return h("tr", {},
-        h("td", {}, h("code", {}, t.id), t.existing ? null : h("span", { class: "cert-chip cert-chip-accent" }, "new")),
-        h("td", {}, t.name), h("td", {}, t.affiliation || h("span", { class: "muted" }, "none")),
-        h("td", {}, h("label", { class: "cert-pub-member" }, cb, names)));
+        h("td", {}, h("code", {}, t.id), " ", t.existing ? null : chip("new", "cert-chip-accent")),
+        valueCell(t, "name"), valueCell(t, "affiliation"), valueCell(t, "members"), h("td", {}, choice));
     });
-    const removed = pub.removed.map((e) => {
-      const cb = h("input", { type: "checkbox", "aria-label": `Keep ${e.name || e.id} in teams.json` });
-      keepChecks.set(e.id, cb);
-      return h("li", {}, h("label", {}, cb, " Keep ", h("code", {}, e.id), ` ${e.name}`),
-        e.used_in.length ? h("span", { class: "cert-warn" }, ` (used in ${e.used_in.join(" and ")})`) : null);
+    const others = pub.others.map((o) => {
+      const cb = h("input", { type: "checkbox", disabled: !o.removable || null,
+        "aria-label": `Remove ${o.name || o.id} from teams.json` });
+      removes.set(o.id, cb);
+      return h("li", {}, h("label", {}, cb, " Remove ", h("code", {}, o.id), ` ${o.name}`),
+        o.used_in.length ? h("span", { class: "cert-warn" }, ` (used in ${o.used_in.join(" and ")}: it cannot be removed here)`) : null);
     });
     const writeBtn = h("button", { type: "button", class: "btn primary" }, "Write teams.json");
     const dlg = openDialog("Publish the certified teams", [
-      h("p", {}, h("code", {}, "teams.json"), " is public: the site shows it and anyone can read it. It will hold exactly what is listed here: ",
-        "id, team name, affiliation and member names. Email addresses are never written."),
-      pub.teams.length ? h("p", {}, h("label", { class: "cert-tick", for: "cert-pub-members" }, allNames, "Publish member names"))
-        : h("p", { class: "cert-warn" }, "No team is certified yet: teams.json would hold no certified team."),
+      h("p", {}, h("code", {}, "teams.json"), " is public: the site shows it and anyone can read it. It will hold exactly "
+        + "what is listed here: id, team name, affiliation and member names. Email addresses are never written."),
+      h("p", { class: "muted" }, "Nothing is removed unless you tick Remove, and no id ever changes. A team already in "
+        + "teams.json keeps what it says there, so a correction made by hand survives; where the registration differs, "
+        + "both are shown and you may take the registration's values instead."),
+      pub.teams.length ? h("p", {}, h("label", { class: "cert-tick", for: "cert-pub-members" }, allNames,
+        "Publish member names (for values taken from the registration)"))
+        : h("p", { class: "cert-warn" }, "No team is certified yet: no certified team is written."),
       pub.teams.length ? h("div", { class: "cert-table-wrap" }, h("table", { class: "cert-table" },
-        h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Id"), h("th", { scope: "col" }, "Team"),
-          h("th", { scope: "col" }, "Affiliation"), h("th", { scope: "col" }, "Members"))),
+        h("thead", {}, h("tr", {}, ["Id", "Team", "Affiliation", "Members", "Publish"].map((c) => h("th", { scope: "col" }, c)))),
         h("tbody", {}, rows))) : null,
-      removed.length ? h("div", { class: "cert-pub-removed" },
-        h("p", {}, `${plural(removed.length, "team")} in teams.json ${removed.length === 1 ? "is" : "are"} not certified and will be removed unless kept:`),
-        h("ul", {}, removed)) : null,
-      h("p", { class: "muted" }, "Ids stay as they are in teams.json; new teams get an id from their name, which never changes afterwards."),
+      others.length ? h("div", { class: "cert-pub-removed" },
+        h("p", {}, `${plural(others.length, "team")} in teams.json ${others.length === 1 ? "is" : "are"} not certified and `
+          + `${others.length === 1 ? "stays" : "stay"} unless you tick Remove:`),
+        h("ul", {}, others)) : null,
     ], [writeBtn, closeBtn()], { wide: true });
     writeBtn.addEventListener("click", async () => {
+      const picked = (boxes, want) => [...boxes].filter(([, cb]) => cb.checked === want).map(([k]) => k);
       const body = {
         include_members: allNames.checked,
-        hide_members: [...rowChecks].filter(([, cb]) => !cb.checked).map(([k]) => k),
-        keep: [...keepChecks].filter(([, cb]) => cb.checked).map(([k]) => k),
+        hide_members: picked(nameBoxes, false),
+        take_registration: picked(takes, true),
+        remove: picked(removes, true),
         teams_mtime: pub.teams_mtime,
         private_mtime: pub.private_mtime,
       };
@@ -784,7 +856,7 @@ export async function mount(element, context) {
         dlg.close();
         context.message(`Wrote teams.json with ${plural(res.written, "team")}.`, "success");
       } catch (e) {
-        if (e.status === 409) { dlg.close(); context.showConflict(e.data.file || "teams.json"); } else fail("Not published", e);
+        if (e.status === 409 && e.data.file) { dlg.close(); context.showConflict(e.data.file); } else fail("Not published", e);
       }
     });
   }
@@ -797,7 +869,35 @@ export async function mount(element, context) {
     root.replaceChildren(h("div", { class: "notice error" }, h("p", {}, `The certification state could not be loaded: ${e.message}`)));
     return;
   }
+  if (ui.broken) {
+    showBroken();
+    return;
+  }
   render();
   const hasFiles = FORMS.some((f) => ui.work.csv_paths[f.id]) || ui.work.manual_teams.length;
   if (hasFiles) await busy(() => run([]));
+
+  /** The state file cannot be read: say so, and change nothing unless asked. */
+  function showBroken() {
+    const startOver = h("button", { type: "button", class: "btn danger" }, "Start over…");
+    startOver.addEventListener("click", async () => {
+      if (!window.confirm("Start over with an empty certification state? Every tick, override, member edit, "
+        + "manual team and email setting is lost; the unreadable file is kept as a copy in private/.")) return;
+      try {
+        const res = await context.route.post("reset", { mtime: ui.mtime });
+        context.message(`Started over. The unreadable file is kept as ${res.backup}.`, "success");
+        context.reload({ ask: false });
+      } catch (e) {
+        if (e.status === 409) context.showConflict(e.data.file || "private/certification.json");
+        else fail("Not started over", e);
+      }
+    });
+    root.replaceChildren(h("div", { class: "notice error", role: "alert" },
+      h("h2", {}, "The certification state cannot be read"),
+      h("p", {}, ui.broken),
+      h("p", {}, "Nothing has been changed, and nothing is saved over it. Fix ",
+        h("code", {}, "private/certification.json"), " by hand (then reload the event), or start over "
+        + "with an empty state: the unreadable file is then kept as a copy next to it."),
+      h("div", { class: "actions" }, startOver)));
+  }
 }

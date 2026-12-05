@@ -306,9 +306,14 @@ def make_decisions(cert: Cert):
 
     do({"type": "tick", "team": "velocity vipers", "form": "video", "value": True},
        {"type": "tick", "team": "velocity vipers", "form": "hardware", "value": True})
-    # only the latest counts, unless an older one is chosen
+    assert team(r, "velocity vipers")["certified"]
+    # only the latest counts, unless an older one is chosen; the tick approved the
+    # latest, so it no longer holds until the chosen one is ticked
     ada = sub(r, "velocity vipers", "video", "Ada Quill")
     assert do({"type": "choose", "submission": ada["id"]})["select"] == "velocity vipers"
+    assert team(r, "velocity vipers")["stale"]["video"] and not team(r, "velocity vipers")["certified"]
+    do({"type": "tick", "team": "velocity vipers", "form": "video", "value": True})
+    assert config["ticks"]["velocity vipers"]["video_submission"] == ada["id"]
     # ignore Apex's latest video: the earlier one takes over
     jules = sub(r, "apex autonomy", "video", "Jules Martin")
     do({"type": "ignore", "submission": jules["id"]})
@@ -376,7 +381,10 @@ def test_every_decision_persists_across_a_restart(run_manager, event):
 
     on_disk = json.loads((event / "private" / "certification.json").read_text())
     assert set(on_disk) >= {"csv_paths", "ticks", "overrides", "member_overrides", "manual_teams", "email"}
-    assert on_disk["ticks"]["velocity vipers"] == {"video_satisfied": True, "hardware_satisfied": True}
+    vipers_tick = on_disk["ticks"]["velocity vipers"]
+    assert vipers_tick["video_satisfied"] and vipers_tick["hardware_satisfied"]
+    assert vipers_tick["video_submission"] == sub(r, "velocity vipers", "video", "Ada Quill")["id"]
+    assert vipers_tick["hardware_submission"] == sub(r, "velocity vipers", "hardware", "Cleo Park")["id"]
     assert on_disk["overrides"]["blocked_links"] == ["https://bit.ly/titans-hw"]
     assert len(on_disk["overrides"]["submission_links"]) == 2
     assert on_disk["member_overrides"]["velocity vipers"] == {
@@ -428,7 +436,7 @@ def test_bad_requests_are_refused(run_manager, event):
     cert.apply(config, {"type": "tick", "team": "velocity vipers", "form": "audio", "value": True}, status=400)
     cert.apply(config, {"type": "link", "submission": dk["id"], "team": "dk racing"}, status=400)
     cert.apply(config, {"type": "manual_remove", "team": "velocity vipers"}, status=400)
-    cert.apply(config, {"type": "manual_add", "name": "!!!"}, status=400)
+    cert.apply(config, {"type": "manual_add", "name": "  "}, status=400)
     typed = sub(r, "circuit breakers", "hardware", "Farah Nadeem")
     cert.apply(config, {"type": "malicious", "submission": typed["id"]}, status=400)
     cert.apply({**config, "ticks": []}, status=400)
@@ -528,69 +536,101 @@ def test_export_emails_writes_one_eml_per_registered_team(run_manager, event):
 # Publishing teams.json
 # ---------------------------------------------------------------------------
 
-def test_publish_teams_with_and_without_member_names(run_manager, event):
-    (event / "teams.json").write_text(json.dumps({"teams": [
-        {"id": "old-team", "name": "Old Team", "affiliation": "", "members": ["Someone"]},
-        {"id": "vipers", "name": "Velocity Vipers", "affiliation": "", "members": []},
-    ]}))
-    (event / "bracket.json").write_text(json.dumps({"seeds": ["old-team"]}))
-    cert = Cert(run_manager(event))
-    config, _, _ = cert.start()
+def write_teams(event_dir: Path, teams: list[dict]) -> None:
+    (event_dir / "teams.json").write_text(json.dumps({"teams": teams}, ensure_ascii=False))
+
+
+def certify_vipers_and_gurus(cert: Cert, members: str = "Victor Hugo (victor.hugo@example.org)"):
+    """Tick Velocity Vipers, add the manual team Garage Gurus, save."""
+    config, _, mtime = cert.start()
     config = cert.apply(config,
                         {"type": "tick", "team": "velocity vipers", "form": "video", "value": True},
                         {"type": "tick", "team": "velocity vipers", "form": "hardware", "value": True},
                         {"type": "manual_add", "name": "Garage Gurus", "affiliation": "Independent",
                          "leader_name": "Uma Singh", "leader_email": "uma.singh@example.org",
-                         "members": "Victor Hugo (victor.hugo@example.org)\numa.singh@example.org"})["config"]
-    cert.save(config, None)
+                         "members": members})["config"]
+    return cert.save(config, mtime)
+
+
+def publish(cert: Cert, pre: dict, **body):
+    return cert.c.post(f"{BASE}/publish", {"teams_mtime": pre["teams_mtime"],
+                                           "private_mtime": pre["private_mtime"], **body})
+
+
+def test_publish_keeps_teams_ids_and_hand_corrections(run_manager, event):
+    write_teams(event, [
+        {"id": "old-team", "name": "Old Team", "affiliation": "", "members": ["Someone"]},
+        {"id": "vipers", "name": "Velocity Vipers ★", "affiliation": "NIT", "members": ["Ada Q."]},
+        {"id": "grouped", "name": "Grouped", "affiliation": "", "members": []},
+        {"id": "spare", "name": "Spare", "affiliation": "", "members": []},
+    ])
+    (event / "bracket.json").write_text(json.dumps({"seeds": ["old-team"]}))
+    set_settings(event, **{"schedule.groups": {"grouped": "Group 1"}})
+    cert = Cert(run_manager(event))
+    certify_vipers_and_gurus(cert, members="Victor Hugo (victor.hugo@example.org)\numa.singh@example.org")
 
     pre = cert.c.get(f"{BASE}/publish/preview").json()
-    assert [(t["id"], t["name"], t["existing"]) for t in pre["teams"]] == [
-        ("vipers", "Velocity Vipers", True), ("garage gurus", "Garage Gurus", False)]
-    assert pre["teams"][0]["members"] == ["Ada Quill", "Ben Ortiz", "Cleo Park"]
-    assert pre["teams"][1]["members"] == ["Uma Singh", "Victor Hugo"]
-    assert pre["removed"] == [{"id": "old-team", "name": "Old Team", "used_in": ["bracket.json"]}]
+    assert pre["available"] is True and pre["reason"] is None
+    vipers, gurus = pre["teams"]
+    assert (vipers["id"], vipers["key"], vipers["existing"]) == ("vipers", "velocity vipers", True)
+    assert vipers["current"] == {"name": "Velocity Vipers ★", "affiliation": "NIT", "members": ["Ada Q."]}
+    assert vipers["registration"] == {"name": "Velocity Vipers", "affiliation": "Northfield Institute of Technology",
+                                      "members": ["Ada Quill", "Ben Ortiz", "Cleo Park"]}
+    assert vipers["differs"] == ["name", "affiliation", "members"]
+    assert (gurus["id"], gurus["existing"], gurus["current"]) == ("garage gurus", False, None)
+    assert gurus["registration"]["members"] == ["Uma Singh", "Victor Hugo"]
+    assert pre["others"] == [
+        {"id": "old-team", "name": "Old Team", "used_in": ["bracket.json"], "removable": False},
+        {"id": "grouped", "name": "Grouped", "used_in": ["practice groups"], "removable": False},
+        {"id": "spare", "name": "Spare", "used_in": [], "removable": True},
+    ]
     assert not EMAIL_RE.search(json.dumps(pre))
 
-    body = {"include_members": True, "keep": ["old-team"], "teams_mtime": pre["teams_mtime"],
-            "private_mtime": pre["private_mtime"]}
-    r = cert.c.post(f"{BASE}/publish", body)
+    # By default nothing is removed, no id changes and the hand correction stays.
+    r = publish(cert, pre)
     assert r.status == 200, r.text
     written = json.loads((event / "teams.json").read_text())["teams"]
-    assert [t["id"] for t in written] == ["old-team", "vipers", "garage gurus"]
-    assert written[1] == {"id": "vipers", "name": "Velocity Vipers",
-                          "affiliation": "Northfield Institute of Technology",
-                          "members": ["Ada Quill", "Ben Ortiz", "Cleo Park"]}
-    assert written[2]["members"] == ["Uma Singh", "Victor Hugo"]
+    assert [t["id"] for t in written] == ["old-team", "vipers", "grouped", "spare", "garage gurus"]
+    assert written[1] == {"id": "vipers", "name": "Velocity Vipers ★", "affiliation": "NIT", "members": ["Ada Q."]}
+    assert written[4] == {"id": "garage gurus", "name": "Garage Gurus", "affiliation": "Independent",
+                          "members": ["Uma Singh", "Victor Hugo"]}
     assert not EMAIL_RE.search((event / "teams.json").read_text())
     assert not [p for p in check(event) if p.where.startswith("teams.json")]
 
     # a stale preview is refused
-    stale = cert.c.post(f"{BASE}/publish", body)
+    stale = publish(cert, pre)
     assert stale.status == 409 and stale.json()["file"] == "teams.json"
 
-    # without member names; the old team is dropped this time; ids stay
+    # an id in use cannot be removed from here; nothing is written
     pre = cert.c.get(f"{BASE}/publish/preview").json()
-    assert [t["id"] for t in pre["teams"]] == ["vipers", "garage gurus"]
-    r = cert.c.post(f"{BASE}/publish", {"include_members": False, "teams_mtime": pre["teams_mtime"],
-                                        "private_mtime": pre["private_mtime"]})
+    before = (event / "teams.json").read_text()
+    r = publish(cert, pre, remove=["old-team"])
+    assert r.status == 409 and "bracket.json" in r.json()["error"]
+    assert (event / "teams.json").read_text() == before
+
+    # take the registration's values for one team, remove an unused one, no member names
+    r = publish(cert, pre, take_registration=["velocity vipers"], remove=["spare"], include_members=False)
     assert r.status == 200, r.text
     written = json.loads((event / "teams.json").read_text())["teams"]
-    assert [(t["id"], t["members"]) for t in written] == [("vipers", []), ("garage gurus", [])]
+    assert [t["id"] for t in written] == ["old-team", "vipers", "grouped", "garage gurus"]
+    assert written[1] == {"id": "vipers", "name": "Velocity Vipers",
+                          "affiliation": "Northfield Institute of Technology", "members": []}
+    assert written[3]["members"] == ["Uma Singh", "Victor Hugo"]   # already listed: kept as it is
 
-    # names of one team switched off only
+    # names of one team switched off only (the others keep what teams.json says)
     pre = cert.c.get(f"{BASE}/publish/preview").json()
-    r = cert.c.post(f"{BASE}/publish", {"include_members": True, "hide_members": ["garage gurus"],
-                                        "teams_mtime": pre["teams_mtime"], "private_mtime": pre["private_mtime"]})
+    assert pre["teams"][0]["differs"] == ["members"]
+    r = publish(cert, pre, take_registration=["velocity vipers", "garage gurus"], hide_members=["garage gurus"])
     written = json.loads((event / "teams.json").read_text())["teams"]
-    assert [(t["id"], len(t["members"])) for t in written] == [("vipers", 3), ("garage gurus", 0)]
+    assert [(t["id"], len(t["members"])) for t in written] == [
+        ("old-team", 1), ("vipers", 3), ("grouped", 0), ("garage gurus", 0)]
 
     # a changed private state since the preview is refused too
     pre = cert.c.get(f"{BASE}/publish/preview").json()
-    saved = Cert(cert.c).state()
+    saved = cert.state()
     cert.save(cert.apply(saved["config"], {"type": "tick", "team": "team kestrel", "form": "video",
                                            "value": True})["config"], saved["mtime"])
-    r = cert.c.post(f"{BASE}/publish", {"teams_mtime": pre["teams_mtime"], "private_mtime": pre["private_mtime"]})
+    r = publish(cert, pre)
     assert r.status == 409 and r.json()["file"] == "private/certification.json"
 
 
@@ -602,10 +642,71 @@ def test_publish_into_a_fresh_event_gives_ids_from_names(run_manager, event):
     cert.save(config, None)
     pre = cert.c.get(f"{BASE}/publish/preview").json()
     assert pre["teams_mtime"] is None and [t["id"] for t in pre["teams"]] == ["garage gurus"]
-    r = cert.c.post(f"{BASE}/publish", {"teams_mtime": None, "private_mtime": pre["private_mtime"]})
+    r = publish(cert, pre)
     assert r.status == 200, r.text
     assert json.loads((event / "teams.json").read_text())["teams"] == [
         {"id": "garage gurus", "name": "Garage Gurus (tentative)", "affiliation": "", "members": []}]
+    # a teams.json that appeared since the preview is not overwritten
+    r = publish(cert, pre)
+    assert r.status == 409
+
+
+def test_publish_is_unavailable_without_processed_exports(run_manager, example_copy):
+    """A fresh clone has no private/: publishing must not touch teams.json."""
+    before = (example_copy / "teams.json").read_text()
+    cert = Cert(run_manager(example_copy))
+    pre = cert.c.get(f"{BASE}/publish/preview").json()
+    assert pre["available"] is False
+    assert "registration export" in pre["reason"]
+    assert [o["id"] for o in pre["others"]][:2] == ["carbonara", "fireball"]
+    r = publish(cert, pre)
+    assert r.status == 409 and "registration export" in r.json()["error"]
+    assert (example_copy / "teams.json").read_text() == before
+
+
+def test_a_renamed_team_keeps_its_decisions_and_published_id(run_manager, event):
+    cert = Cert(run_manager(event))
+    config, _, _ = cert.start()
+    config = cert.apply(config,
+                        {"type": "tick", "team": "team kestrel", "form": "video", "value": True},
+                        {"type": "tick", "team": "team kestrel", "form": "hardware", "value": True},
+                        {"type": "member_add", "team": "team kestrel", "name": "Rosa Diaz"})["config"]
+    cert.save(config, None)
+    pre = cert.c.get(f"{BASE}/publish/preview").json()
+    assert publish(cert, pre).status == 200
+    assert [t["id"] for t in json.loads((event / "teams.json").read_text())["teams"]] == ["team kestrel"]
+
+    # a later export spells the team differently
+    reg = event / "private" / REG
+    reg.write_text(reg.read_text().replace("Team Kestrel (tentative)", "Kestrel Racing"))
+    st = cert.state()
+    res = cert.apply(st["config"])
+    r = res["result"]
+    kestrel = team(r, "kestrel racing")
+    assert kestrel["status"] == "waiting" and kestrel["waiting_for"] == ["video", "hardware"]
+    assert [o["key"] for o in r["orphans"]] == ["team kestrel"]
+    orphan = r["orphans"][0]
+    assert orphan["ticks"] == {"video": True, "hardware": True}
+    assert orphan["members"] == {"added": 1, "removed": 0}
+
+    res = cert.apply(res["config"], {"type": "attach", "from": "team kestrel", "to": "kestrel racing"})
+    assert res["select"] == "kestrel racing"
+    r, config = res["result"], res["config"]
+    assert r["orphans"] == []
+    kestrel = team(r, "kestrel racing")
+    assert kestrel["certified"] and [m["name"] for m in kestrel["members"]][-1] == "Rosa Diaz"
+    assert config["aliases"] == {"team kestrel": "kestrel racing"}
+    assert "team kestrel" not in config["ticks"]
+    cert.save(config, st["mtime"])
+
+    pre = cert.c.get(f"{BASE}/publish/preview").json()
+    assert [(t["key"], t["id"], t["existing"]) for t in pre["teams"]] == [
+        ("kestrel racing", "team kestrel", True)]
+    assert pre["teams"][0]["differs"] == ["name"]
+    assert publish(cert, pre, take_registration=["kestrel racing"]).status == 200
+    written = json.loads((event / "teams.json").read_text())["teams"]
+    assert [(t["id"], t["name"]) for t in written] == [("team kestrel", "Kestrel Racing")]
+    cert.apply(config, {"type": "attach", "from": "nobody", "to": "kestrel racing"}, status=400)
 
 
 # ---------------------------------------------------------------------------
@@ -701,7 +802,8 @@ def test_an_unreadable_export_is_reported(run_manager, event):
     assert r["error"].startswith(f"Could not read the video submission export private/{VIDEO}")
     assert r["teams"] == []
     # the file can still be changed, and publishing says why it cannot run
-    assert cert.c.get(f"{BASE}/publish/preview").status == 422
+    pre = cert.c.get(f"{BASE}/publish/preview").json()
+    assert pre["available"] is False and pre["reason"].startswith("Could not read the video")
     res = cert.apply(config, {"type": "files", "form": "video", "path": ""})
     assert res["result"]["error"] is None and res["result"]["missing"] == ["video"]
 
@@ -724,3 +826,226 @@ def test_section_renders_the_team_list_in_chrome(run_manager, event, chrome):
     assert [b.get_text(" ", strip=True) for b in pane.select(".cert-filter")] == [
         "All 9", "Waiting 7", "Certified 0", "Not considered 2"]
     assert pane.select_one(f'#cert-file-registration option[value="private/{REG}"]') is not None
+
+
+# ---------------------------------------------------------------------------
+# Ticks record what was reviewed
+# ---------------------------------------------------------------------------
+
+NEWER_VIDEO = "6/20/2026 9:00:00,Ben Ortiz,ben.ortiz@example.org,Velocity Vipers,https://youtu.be/vipers-final-v2\n"
+
+
+def test_a_tick_holds_only_for_the_submission_it_approved(run_manager, event):
+    cert = Cert(run_manager(event))
+    config, r, _ = cert.start()
+    ben = sub(r, "velocity vipers", "video", "Ben Ortiz")
+    cleo = sub(r, "velocity vipers", "hardware", "Cleo Park")
+    config = cert.apply(config,
+                        {"type": "tick", "team": "velocity vipers", "form": "video", "value": True},
+                        {"type": "tick", "team": "velocity vipers", "form": "hardware", "value": True})["config"]
+    assert config["ticks"]["velocity vipers"] == {"video_satisfied": True, "hardware_satisfied": True,
+                                                   "video_submission": ben["id"],
+                                                   "hardware_submission": cleo["id"]}
+    saved = cert.save(config, None)
+
+    # a newer video arrives: the tick no longer holds
+    with open(event / "private" / VIDEO, "a", encoding="utf-8") as f:
+        f.write(NEWER_VIDEO)
+    res = cert.apply(saved["config"])
+    vipers = team(res["result"], "velocity vipers")
+    assert not vipers["certified"] and vipers["status"] == "waiting" and vipers["waiting_for"] == ["video"]
+    assert vipers["stale"] == {"video": True, "hardware": False}
+    assert "newer video" in vipers["notes"][0]
+    newest = [s for s in vipers["submissions"]["video"] if s["counts"]][0]
+    assert newest["raw"].endswith("vipers-final-v2") and newest["id"] != ben["id"]
+
+    # ignoring the newer one makes the earlier tick count again
+    res = cert.apply(res["config"], {"type": "ignore", "submission": newest["id"]})
+    assert team(res["result"], "velocity vipers")["certified"]
+    # or a new tick approves the newer one
+    res = cert.apply(saved["config"], {"type": "tick", "team": "velocity vipers", "form": "video", "value": True})
+    assert team(res["result"], "velocity vipers")["certified"]
+    assert res["config"]["ticks"]["velocity vipers"]["video_submission"] == newest["id"]
+
+    # the module agrees, for every tool that reads the saved state
+    from event_tools import certification
+    block = json.loads((event / "private" / "certification.json").read_text())
+    block["csv_paths"] = {k: str(event / v) for k, v in block["csv_paths"].items()}
+    vip = next(t for t in certification.teams_from_config(block) if t.team_key == "velocity vipers")
+    assert not vip.certified and vip.video_stale
+
+
+def test_old_ticks_are_bound_to_what_counts_on_upgrade(run_manager, event):
+    old_block = {
+        "csv_paths": {"registration": f"private/{REG}", "video": f"private/{VIDEO}", "hardware": f"private/{HARDWARE}"},
+        "ticks": {"velocity vipers": {"video_satisfied": True, "hardware_satisfied": True},
+                  "apex autonomy": {"video_satisfied": True, "hardware_satisfied": False}},
+    }
+    (event / "private" / "certification.json").write_text(json.dumps(old_block))
+    from event_tools import certification
+    absolute = {**old_block, "csv_paths": {k: str(event / v) for k, v in old_block["csv_paths"].items()}}
+    before = sorted(t.team_key for t in certification.teams_from_config(absolute) if t.certified)
+
+    cert = Cert(run_manager(event))
+    st = cert.state()
+    ticks = st["config"]["ticks"]
+    res = cert.apply(st["config"])
+    r = res["result"]
+    assert ticks["velocity vipers"]["video_submission"] == sub(r, "velocity vipers", "video", "Ben Ortiz")["id"]
+    assert ticks["velocity vipers"]["hardware_submission"] == sub(r, "velocity vipers", "hardware", "Cleo Park")["id"]
+    assert ticks["apex autonomy"]["video_submission"] == sub(r, "apex autonomy", "video", "Jules Martin")["id"]
+    assert ticks["apex autonomy"]["hardware_submission"] is None
+    after = sorted(t["key"] for t in r["teams"] if t["certified"])
+    assert after == before == ["velocity vipers"]
+
+
+# ---------------------------------------------------------------------------
+# Manual teams never replace another team
+# ---------------------------------------------------------------------------
+
+def test_a_manual_team_cannot_take_an_existing_teams_key(run_manager, event):
+    cert = Cert(run_manager(event))
+    config, _, _ = cert.start()
+    r = cert.c.post(f"{BASE}/apply", {"config": config, "actions": [
+        {"type": "manual_add", "name": "Velocity-Vipers", "leader_email": "x@example.org"}]})
+    assert r.status == 409 and "Velocity Vipers" in r.json()["error"]
+    config = cert.apply(config, {"type": "manual_add", "name": "Garage Gurus"})["config"]
+    r = cert.c.post(f"{BASE}/apply", {"config": config, "actions": [{"type": "manual_add", "name": "garage  gurus!"}]})
+    assert r.status == 409
+    # a manual team for a team that only sent submissions (no registration) is allowed
+    res = cert.apply(config, {"type": "manual_add", "name": "DK Racing", "leader_name": "Sam Taylor"})
+    assert team(res["result"], "dk racing")["registered"]
+
+
+def test_removing_an_old_colliding_manual_team_keeps_the_other_teams_decisions(run_manager, event):
+    cert = Cert(run_manager(event))
+    config, _, _ = cert.start()
+    config["manual_teams"] = [{"team_key": "velocity vipers", "display_name": "Velocity-Vipers",
+                               "affiliation": "", "leader_name": "", "leader_email": "", "members": []}]
+    config["ticks"] = {"velocity vipers": {"video_satisfied": True, "hardware_satisfied": False}}
+    config["member_overrides"] = {"velocity vipers": {"added": [["Rosa Diaz", ""]], "removed": []}}
+    res = cert.apply(config, {"type": "manual_remove", "team": "velocity vipers"})
+    assert res["config"]["manual_teams"] == []
+    assert res["config"]["ticks"]["velocity vipers"]["video_satisfied"] is True
+    assert res["config"]["member_overrides"]["velocity vipers"]["added"] == [["Rosa Diaz", ""]]
+    assert team(res["result"], "velocity vipers")["registered"]
+
+
+# ---------------------------------------------------------------------------
+# A broken state file
+# ---------------------------------------------------------------------------
+
+def test_a_broken_state_file_is_shown_and_kept_until_starting_over(run_manager, event):
+    path = event / "private" / "certification.json"
+    path.write_text('{"ticks": {"velocity vipers": ')
+    c = run_manager(event)
+    assert c.get("/api/state").status == 200          # the rest of the manager works
+    cert = Cert(c)
+    st = cert.state()
+    assert st["broken"].startswith("private/certification.json") and "not valid JSON" in st["broken"]
+    assert st["config"] is None
+    r = c.post(f"{BASE}/save", {"config": {}, "mtime": st["mtime"]})
+    assert r.status == 409 and "start over" in r.json()["error"].lower()
+    assert path.read_text() == '{"ticks": {"velocity vipers": '
+    assert c.get(f"{BASE}/publish/preview").json()["available"] is False
+
+    r = c.post(f"{BASE}/reset", {"mtime": st["mtime"]})
+    assert r.status == 200, r.text
+    backup = event / r.json()["backup"]
+    assert backup.parent == event / "private" and backup.read_text() == '{"ticks": {"velocity vipers": '
+    st = cert.state()
+    assert st["broken"] is None and st["config"]["ticks"] == {}
+    assert json.loads(path.read_text())["ticks"] == {}
+
+
+# ---------------------------------------------------------------------------
+# Export headers
+# ---------------------------------------------------------------------------
+
+def test_export_headers_are_checked(run_manager, event):
+    video = event / "private" / VIDEO
+    rows = video.read_text().splitlines()
+    # Google's own "Email Address" column is recognised
+    video.write_text("\n".join(
+        [rows[0].replace("Timestamp,", "Timestamp,Email Address,", 1)]
+        + [r.split(",", 1)[0] + "," + r.split(",")[2] + "," + r.split(",", 1)[1] for r in rows[1:]]) + "\n")
+    cert = Cert(run_manager(event))
+    _, r, _ = cert.start()
+    assert r["error"] is None and r["counts"]["videos"] == 10
+    assert sub(r, "team kestrel", "video", "Eva Stone")["match"] == "member_email"
+    # any other inserted column stops the export, naming both headers
+    video.write_text("\n".join(r.replace(",", ",Extra,", 1) for r in rows) + "\n")
+    _, r, _ = cert.start()
+    assert r["teams"] == [] and "Expected" in r["error"] and "Found: Timestamp | Extra | Full name" in r["error"]
+
+
+# ---------------------------------------------------------------------------
+# Stale emails: a link is removed, never followed
+# ---------------------------------------------------------------------------
+
+def test_old_eml_links_are_removed_not_followed(run_manager, event):
+    cert = Cert(run_manager(event))
+    config, _, _ = cert.start()
+    cert.save(config, None)
+    state_file = event / "private" / "certification.json"
+    before = state_file.read_text()
+    emails = event / "private" / "emails"
+    emails.mkdir()
+    os.symlink("../certification.json", emails / "remind_old_team.eml")       # a stale name
+    os.symlink("../certification.json", emails / "remind_team_kestrel.eml")   # a name it writes
+    r = cert.c.post(f"{BASE}/emails/export", {})
+    assert r.status == 200, r.text
+    assert not (emails / "remind_old_team.eml").exists() and not (emails / "remind_old_team.eml").is_symlink()
+    written = emails / "remind_team_kestrel.eml"
+    assert not written.is_symlink() and "Subject: Roboracer" in written.read_text()
+    assert state_file.read_text() == before
+
+
+# ---------------------------------------------------------------------------
+# Team names of other scripts, end to end
+# ---------------------------------------------------------------------------
+
+def test_a_non_ascii_team_from_the_forms_to_the_built_site(run_manager, example_copy, tmp_path):
+    set_settings(example_copy, **{"registration.show_participants": True})
+    private = example_copy / "private"
+    private.mkdir()
+    (private / REG).write_text(
+        "Timestamp,Full name,Email address,Affiliation,Country,Other members,Team name\n"
+        "5/2/2026 10:00:00,Li Wei,li.wei@example.org,清华大学,CN,Zhang San (zhang.san@example.org),清华 Racing\n"
+        "5/2/2026 11:00:00,Wang Fang,wang.fang@example.org,北京大学,CN,N/A,北大 Racing\n"
+        "5/3/2026 9:00:00,Sato Yui,sato.yui@example.org,東京大学,JP,N/A,東京ロボ\n", encoding="utf-8")
+    (private / VIDEO).write_text(
+        "Timestamp,Full name,Email address,Team name,Link\n"
+        "6/1/2026 10:00:00,Zhang San,zhang.san@example.org,清华,https://youtu.be/qh\n"
+        "6/1/2026 11:00:00,Wang Fang,wang.fang@example.org,北大 Racing,https://youtu.be/bd\n", encoding="utf-8")
+    (private / HARDWARE).write_text(
+        "Timestamp,Full name,Email address,Team name,Link\n"
+        "6/2/2026 10:00:00,Li Wei,li.wei@example.org,清华 Racing,https://github.com/example-org/qh\n",
+        encoding="utf-8")
+    cert = Cert(run_manager(example_copy))
+    config, r, _ = cert.start()
+    keys = {t["key"] for t in r["teams"]}
+    assert {"清华 racing", "北大 racing", "東京ロボ"} <= keys
+    assert sub(r, "清华 racing", "video", "Zhang San")["match"] == "member_email"
+    config = cert.apply(config,
+                        {"type": "tick", "team": "清华 racing", "form": "video", "value": True},
+                        {"type": "tick", "team": "清华 racing", "form": "hardware", "value": True})["config"]
+    cert.save(config, None)
+    pre = cert.c.get(f"{BASE}/publish/preview").json()
+    assert [t["id"] for t in pre["teams"]] == ["清华 racing"]
+    assert publish(cert, pre).status == 200
+    teams = json.loads((example_copy / "teams.json").read_text(encoding="utf-8"))["teams"]
+    assert len(teams) == 10 and teams[-1] == {"id": "清华 racing", "name": "清华 Racing",
+                                              "affiliation": "清华大学", "members": ["Li Wei", "Zhang San"]}
+
+    # the new team takes UNICS' place in the bracket, then the site is built
+    bracket = (example_copy / "bracket.json").read_text(encoding="utf-8")
+    (example_copy / "bracket.json").write_text(bracket.replace('"unics"', '"清华 racing"'), encoding="utf-8")
+    assert [p for p in check(example_copy) if p.level == "error"] == []
+    from event_tools.site.build import build
+    out = tmp_path / "site"
+    build(example_copy, out)
+    pages = {p.name: p.read_text(encoding="utf-8") for p in out.glob("*.html")}
+    assert "清华 Racing" in pages["registration.html"]
+    escaped = json.dumps("清华 Racing")[1:-1]
+    assert any("清华 Racing" in pages[n] or escaped in pages[n] for n in ("results.html", "bracket.html"))
