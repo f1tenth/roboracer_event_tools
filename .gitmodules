@@ -1,3 +1,6 @@
 [submodule "event_tools/site/rules"]
 	path = event_tools/site/rules
 	url = https://github.com/f1tenth/roboracer_rules.git
+[submodule "event_tools/tracks/track_designer"]
+	path = event_tools/tracks/track_designer
+	url = https://github.com/AhmadAmine998/track_designer.git
