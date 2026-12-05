@@ -65,6 +65,10 @@ MOVED = (
     ("event/maps/", "maps/"),
     ("images/Roboracer/", "assets/roboracer/"),
 )
+# Files of the reference site that the new site intentionally does not publish.
+# The composed banner (photo with logos baked in) is replaced by a plain hero photo,
+# images/banner.jpg or .png, with the logos as page elements (PLAN.md, addendum A2).
+DROPPED = {"images/banner.png"}
 
 
 @dataclass
@@ -224,7 +228,7 @@ def missing_files(built_dir: Path, reference_dir: Path) -> list[str]:
         for old, new in MOVED:
             if line.startswith(old):
                 target = new + line[len(old):]
-                if not (built_dir / target).exists():
+                if target not in DROPPED and not (built_dir / target).exists():
                     missing.append(target)
     return missing
 
