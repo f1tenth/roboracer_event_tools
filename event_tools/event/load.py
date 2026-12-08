@@ -997,9 +997,11 @@ def check(event_dir) -> list[Problem]:
         problems.append(Problem("error", rel, "is a symbolic link: the tools never follow links "
                                 "in an event folder (it could publish files from elsewhere); "
                                 "put the file itself here"))
-    if not banner_file(d):
+    hero_video = settings is None or (settings.get("home") or {}).get("hero_video") is not False
+    if not banner_file(d) and not hero_video:
         problems.append(Problem("warning", BANNER_FILES[0], f"missing (or {BANNER_FILES[1]}): the "
-                                "home page's hero has no photo; add a plain photo, no logos on it"))
+                                "home page's hero has no photo, since the hero video is off "
+                                "(home.hero_video); add a plain photo, no logos on it"))
     return problems
 
 

@@ -5,10 +5,10 @@ from the files of this folder and define none of their own (docs/design.md, "The
 
     tokens.css         the brand as CSS custom properties; styles nothing
     fonts/fonts.css    @font-face rules with addresses relative to that file
-    fonts/*.woff2      Space Grotesk, Manrope, JetBrains Mono (Latin subsets)
+    fonts/*.woff2      Space Grotesk, Manrope, JetBrains Mono, Red Hat Text (Latin subsets)
     fonts/OFL-*.txt    their licences (SIL Open Font License 1.1)
-    logo/              the wordmark on dark and on light grounds, the square mark,
-                       and the favicon (SVG, plus favicon.ico)
+    logo/              the wordmark on dark and on light grounds, the stacked logo on
+                       dark, the square mark, and the favicon (SVG, plus favicon.ico)
 
 A page served as files links `fonts/fonts.css` and `tokens.css` from a copy of these
 files (`copy_to`). A single-file page, such as the exported bracket, inlines
@@ -33,6 +33,7 @@ LOGO_DIR = BRAND_DIR / "logo"
 LOGOS = {
     "wordmark-on-dark": "wordmark-on-dark.svg",
     "wordmark-on-light": "wordmark-on-light.svg",
+    "stacked-on-dark": "stacked-on-dark.svg",
     "mark": "mark.svg",
     "favicon": "favicon.svg",
     "favicon-ico": "favicon.ico",
@@ -42,6 +43,7 @@ FONTS = {
     "Space Grotesk": ("space-grotesk-latin.woff2", "OFL-space-grotesk.txt"),
     "Manrope": ("manrope-latin.woff2", "OFL-manrope.txt"),
     "JetBrains Mono": ("jetbrains-mono-latin.woff2", "OFL-jetbrains-mono.txt"),
+    "Red Hat Text": ("red-hat-text-latin.woff2", "OFL-red-hat-text.txt"),
 }
 # Files a site publishes, relative to BRAND_DIR (README.md and the code stay behind).
 PUBLISHED_SUFFIXES = (".css", ".woff2", ".txt", ".svg", ".ico")
@@ -115,10 +117,18 @@ def font_faces_css(embed: bool = False) -> str:
     return _URL_RE.sub(lambda m: f'url("{data_uri(FONTS_DIR / m.group(2))}")', css)
 
 
+# Families that only the event site's About page sets; single-file pages leave them out.
+ABOUT_PAGE_FONTS = ("Red Hat Text",)
+_FACE_RE = re.compile(r"(?:/\*[^*]*\*/\s*)?@font-face\s*\{[^}]*\}\s*")
+
+
 def embedded_css() -> str:
     """Font faces (fonts embedded) and tokens as one CSS text, for single-file pages. It
-    holds no address of any other file or host."""
-    return font_faces_css(embed=True) + "\n" + tokens_css()
+    holds no address of any other file or host, and none of the About page's own
+    fonts (ABOUT_PAGE_FONTS)."""
+    faces = _FACE_RE.sub(lambda m: "" if any(f'"{family}"' in m.group(0) for family in ABOUT_PAGE_FONTS)
+                         else m.group(0), font_faces_css(embed=True))
+    return faces.rstrip() + "\n\n" + tokens_css()
 
 
 def logo_svg(name: str) -> str:

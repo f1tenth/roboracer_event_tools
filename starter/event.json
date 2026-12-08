@@ -15,7 +15,11 @@
     "domain": ""
   },
   "home": {
-    "format_text": "{{ conference }} will host an in-person competition in the form of the {{ race_number }} Roboracer Autonomous Racing Competition. Each team brings its own Roboracer car and writes the software for it. The teams have access to a detailed build manual and can use open-source software that helps them get started with the car. The organizers provide the race setup (rules, submissions, guidelines), the track, and related infrastructure and organize the race itself. Teams first take part in a qualification session to determine seeding: a time trial in which they must show that they can finish laps without colliding with the track bounds. Afterwards, teams race head-to-head with their autonomous driving algorithms. Since vehicles and hardware are standardized, teams must develop robust perception, planning, and control algorithms that can deal with the uncertainties of a new track and new competitors.",
+    "hero_video": true,
+    "intro": "",
+    "format_text": "Teams bring their own RoboRacer car and race it on a real-world track.\n\n- **Qualify:** a solo time trial. Clean laps, no contact with the walls.\n- **Race:** head-to-head against the other teams, every move decided by the car's software.\n- **Win:** with the most robust perception, planning and control.\n\nNew to RoboRacer? The build manual and open-source software get you racing fast.\n\n[Rules, schedule and race resources →](race_resources.html)",
+    "about_image": "",
+    "about_image_alt": "",
     "sponsors": []
   },
   "dates": {

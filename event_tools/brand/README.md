@@ -15,13 +15,15 @@ colour or font is added here first, with its source.
 | File | What it is |
 |---|---|
 | `tokens.css` | The brand as CSS custom properties: paper, ink, text and accent colours, the gradient, hairlines and scrims, font stacks, type scale, spacing, radii, shadows, motion. Properties only: it styles nothing. Under `prefers-reduced-motion` the durations drop to `0s`. |
-| `fonts/fonts.css` | `@font-face` rules for the three families, relative addresses, `font-display: swap`, the Latin `unicode-range`. |
+| `fonts/fonts.css` | `@font-face` rules for the four families, relative addresses, `font-display: swap`, the Latin `unicode-range`. |
 | `fonts/space-grotesk-latin.woff2` | Space Grotesk, display (used at 500 and 600). |
 | `fonts/manrope-latin.woff2` | Manrope, text (400, 600, 700). |
 | `fonts/jetbrains-mono-latin.woff2` | JetBrains Mono, figures and small labels (400, 600). |
+| `fonts/red-hat-text-latin.woff2` | Red Hat Text, the labels of the About page (400 to 700), as on the IV 2027 site; token `--rr-font-label`. |
 | `fonts/OFL-*.txt` | The licence of each family (SIL Open Font License 1.1), as the project publishes it. |
 | `logo/wordmark-on-dark.svg` | The "roboracer" wordmark for ink grounds: letters `#F5F5FA` (text on ink), the "bo" loop in the logo gradient. 151 x 26. |
 | `logo/wordmark-on-light.svg` | The same for paper grounds: letters `#0B0C14` (strong text). |
+| `logo/stacked-on-dark.svg` | The stacked logo for ink grounds ("robo" over "racer", the "bo" loop in the logo gradient, the line SIMPLE / FAST / OPEN SOURCE), as on the IV 2027 site's hero. 81 x 57. |
 | `logo/mark.svg` | The square mark: the gradient tile with "robo racer" cut out. 88 x 88. |
 | `logo/favicon.svg` | The square mark without its line of microtext (illegible at icon sizes). |
 | `logo/favicon.ico` | The favicon at 16, 32, 48 and 64 px, rendered from `favicon.svg`. |
@@ -84,6 +86,9 @@ plain: `--color-rr-violet` is `--rr-violet`, `--color-ink-950` is `--rr-ink-950`
   `https://roboracer.ai/fonts/space-grotesk-latin-500-600.woff2`)
 - Manrope: `https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2`
 - JetBrains Mono: `https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2`
+- Red Hat Text: the Latin subset the IV 2027 race site (`f1tenth/iv2027_race`,
+  `custom/assets/red-hat-text-latin.woff2`) ships, with its licence
+  `OFL-red-hat-text.txt`; it is not one of roboracer.ai's own fonts.
 
 These are the files the Google Fonts CSS API names for the query roboracer.ai uses
 (`family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@400;600`, plus Space Grotesk

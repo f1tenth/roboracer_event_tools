@@ -147,12 +147,18 @@ def test_scrim_under_hero_text_is_at_least_the_strong_one():
     css = (ctx_mod.STATIC_DIR / "assets" / "css" / "site.css").read_text(encoding="utf-8")
     hero = re.search(r"\.hero::before\s*\{(.*?)\}", css, re.S).group(1)
     # Solid ink at the left edge, the strong scrim to past the end of the text column
-    # (40rem wide, in the centred container) however wide the window, then lighter
+    # (45rem wide, in the About page's centred 81rem container: the IV 2027 sizes)
+    # however wide the window, then lighter
     assert "var(--rr-ink-950) 0%" in hero
     assert "var(--rr-scrim-strong) var(--hero-text-edge)" in hero
-    assert "--hero-text-edge: max(calc(var(--gutter) + 42rem), calc(50% + 6rem));" in css
-    assert re.search(r"\.hero__inner\s*\{[^}]*grid-template-columns: minmax\(0, 40rem\)", css)
-    assert TOKENS["rr-container-content"] == "72rem"
+    assert "--hero-text-edge: max(calc(var(--gutter) + 47.25rem), calc(50% + 6.75rem));" in css
+    assert re.search(r"\.hero__inner\s*\{[^}]*grid-template-columns: minmax\(0, 45rem\)", css)
+    assert ".page-index .site-main .container {\n\tmax-width: calc(81rem + 2 * var(--gutter));" in css
+    # Over the hero video, wide screens only, IV 2027's lighter scrim: the text there
+    # carries a shadow
+    video = re.search(r"\.hero--video::before\s*\{(.*?)\}", css, re.S).group(1)
+    assert "var(--rr-scrim-medium) 0%" in video and "var(--rr-scrim-light) var(--hero-text-edge)" in video
+    assert re.search(r"\.hero__text\s*\{\s*text-shadow: [^}]*var\(--rr-scrim-medium\)", css)
     narrow = re.search(r"@media \(max-width: 63\.99rem\)\s*\{\s*\.hero::before\s*\{(.*?)\}", css, re.S).group(1)
     assert "linear-gradient(var(--rr-scrim-strong), var(--rr-scrim-strong))" in narrow
 
@@ -190,6 +196,7 @@ def test_gradient_and_fonts():
     assert TOKENS["rr-font-display"].startswith('"Space Grotesk"')
     assert TOKENS["rr-font-text"].startswith('"Manrope"')
     assert TOKENS["rr-font-mono"].startswith('"JetBrains Mono"')
+    assert TOKENS["rr-font-label"].startswith('"Red Hat Text"')
 
 
 def test_each_token_is_defined_once():
@@ -240,7 +247,7 @@ def test_the_site_defines_no_custom_property_of_the_brand():
 def test_font_files_and_licences():
     css = brand.FONTS_CSS.read_text(encoding="utf-8")
     faces = re.findall(r"@font-face\s*\{(.*?)\}", css, re.S)
-    assert len(faces) == 3
+    assert len(faces) == 4
     weights = {}
     for face in faces:
         family = re.search(r'font-family:\s*"([^"]+)"', face).group(1)
@@ -251,12 +258,14 @@ def test_font_files_and_licences():
             path = brand.FONTS_DIR / u
             assert path.is_file() and path.read_bytes()[:4] == b"wOF2", u
         weights[family] = re.search(r"font-weight:\s*([\d ]+);", face).group(1)
-    assert weights == {"Space Grotesk": "500 600", "Manrope": "400 700", "JetBrains Mono": "400 600"}
+    assert weights == {"Space Grotesk": "500 600", "Manrope": "400 700", "JetBrains Mono": "400 600",
+                       "Red Hat Text": "400 700"}
     for family, (font, licence) in brand.FONTS.items():
         assert (brand.FONTS_DIR / font).is_file(), font
         text = (brand.FONTS_DIR / licence).read_text(encoding="utf-8")
         assert "SIL OPEN FONT LICENSE Version 1.1" in text, licence
-        assert f"The {family} Project Authors" in text, licence
+        authors = "Red Hat" if family == "Red Hat Text" else family   # one project, two families
+        assert f"The {authors} Project Authors" in text, licence
         assert "\r" not in text
 
 
@@ -319,7 +328,8 @@ def test_published_files_and_copy(tmp_path):
 
 def test_embedded_css_has_no_outside_address():
     css = brand.embedded_css()
-    assert css.count("@font-face") == 3 and "--rr-ink-950" in css
+    assert css.count("@font-face") == 3 and "--rr-ink-950" in css   # not the About page's
+    assert not re.search(r'font-family:\s*"Red Hat Text"', css)
     urls = re.findall(r'url\(\s*"?([^")]+)"?\s*\)', css)
     assert len(urls) == 3 and all(u.startswith("data:font/woff2;base64,") for u in urls)
     without_data = re.sub(r"data:[^\")]+", "", css)

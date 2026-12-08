@@ -183,7 +183,29 @@ Rules page shows.
 
 Someone else working on the event clones it with
 `git clone --recurse-submodules <event-repo-url>`, and after a pull that moved the
-toolkit runs `git submodule update --init --recursive`.
+toolkit runs `git submodule update --init --recursive`. If the rules submodule was never
+fetched (a clone without `--recursive`), `event-tools build` checks it out itself at the
+pinned commit; offline, it warns that the Rules page shows only a link to the rules.
+
+## Organizers of a past race
+
+Most organizers come back from race to race. `event-tools import-organizers` copies the
+organizers of a past race into this event, with their photos (into
+`images/organizers/`), after those already listed:
+
+```sh
+./event-tools import-organizers iv2027_race --except Mattia --except Kieran
+```
+
+The past race is a GitHub repository (`iv2027_race` for one of f1tenth's,
+`f1tenth/iv2027_race`, or its address; a private one needs your git credentials, e.g.
+`gh auth login` then `gh auth setup-git`) or a folder. It reads an event folder of this
+toolkit, the old site layout (`event/event_config.json`) and the older Jekyll sites
+(IROS 2026 and before, whose organizers are in `index.html` or `index.md`).
+`--except NAME` leaves someone out, `--only NAME` keeps just some (a full name, or a
+first or last name, any case; both repeat), `--dry-run` lists who would come and changes
+nothing. People already listed are skipped, so running it twice adds nobody twice.
+Reorder or edit them afterwards in the Event Manager (Home > Organizers).
 
 ## Converting an event from the old site layout
 
@@ -217,6 +239,7 @@ and 5 of the quick start.
 |---|---|
 | `event-tools new <folder> [--from <example>]` | copies the starter, or an example, into a new folder: an empty one, or a new event repository holding only the toolkit submodule |
 | `event-tools convert <old event folder or event_config.json> <folder>` | turns an event in the old site layout into an event folder |
+| `event-tools import-organizers <past race> [folder] [--except NAME] [--only NAME] [--dry-run]` | copies the organizers of a past race (a GitHub repository or a folder), with their photos, into this event |
 | `event-tools manage [--port N] [--no-browser]` | starts the Event Manager on 127.0.0.1 and opens the browser |
 | `event-tools build [--out <folder>]` | builds the site into `docs/` |
 | `event-tools serve [--port N] [--no-browser]` | previews the site on 127.0.0.1 (port 8000), rebuilding on change; it builds into a temporary folder and leaves `docs/` alone |
@@ -228,7 +251,8 @@ and 5 of the quick start.
 | `uv run --group tracks python -m event_tools.tracks.tube_layout [folder] [design.json]` | lays the tubes along a track design ([event_tools/tracks/README.md](event_tools/tracks/README.md)) |
 
 Every `event-tools` command except `new` and `convert` takes the event folder as an
-optional argument and defaults to the current folder; through the wrappers that is the
+optional argument (after the past race for `import-organizers`) and defaults to the
+current folder; through the wrappers that is the
 event. `event-tools <command> -h` shows a command's options.
 
 ## Examples

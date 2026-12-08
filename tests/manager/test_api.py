@@ -263,8 +263,14 @@ def test_dates_preview_uses_unsaved_values(client, example_copy):
 
 def test_check_route(client, example_copy):
     assert client.get("/api/check").json() == {"problems": []}
-    # The hero photo is images/banner.jpg, or .png (docs/design.md, "The brand layer").
+    # The hero photo is images/banner.jpg, or .png (docs/design.md, "The brand layer"),
+    # needed only when the hero video is off.
     (example_copy / "images" / "banner.jpg").unlink()
+    keys = [p["where"] for p in client.get("/api/check").json()["problems"]]
+    assert "images/banner.jpg" not in keys
+    settings = json.loads((example_copy / "event.json").read_text())
+    settings["home"]["hero_video"] = False
+    (example_copy / "event.json").write_text(json.dumps(settings))
     keys = [p["where"] for p in client.get("/api/check").json()["problems"]]
     assert "images/banner.jpg" in keys
 

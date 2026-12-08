@@ -51,6 +51,29 @@ def cmd_convert(args) -> int:
     return EXIT_OK
 
 
+def cmd_import_organizers(args) -> int:
+    from .event.organizers import import_organizers
+    report = import_organizers(_event_dir(args), args.source, exclude=args.exclude, only=args.only,
+                               dry_run=args.dry_run)
+    verb = "Would import" if args.dry_run else "Imported"
+    print(f"{verb} {len(report.imported)} organizer(s) from {args.source}"
+          + ("" if args.dry_run else " into event.json") + ":")
+    for person in report.imported:
+        photo = f" ({person['image']})" if person.get("image") else " (no photo)"
+        print(f"  + {person['name']}{photo}")
+    if report.left_out:
+        print("Left out: " + ", ".join(report.left_out))
+    if report.already:
+        print("Already listed, skipped: " + ", ".join(report.already))
+    for word in report.unmatched:
+        print(f"warning: {word!r} matches none of the organizers of {args.source}")
+    for note in report.notes:
+        print(f"note: {note}")
+    if report.imported and not args.dry_run:
+        print("Reorder or edit them in the Event Manager (Home > Organizers), then build.")
+    return EXIT_OK
+
+
 def cmd_manage(args) -> int:
     from .manager.server import run
     run(_event_dir(args), port=args.port, open_browser=not args.no_browser)
@@ -154,6 +177,17 @@ def build_parser() -> argparse.ArgumentParser:
             folder=False)
     p.add_argument("source", help="the old event_config.json (or the folder holding it)")
     p.add_argument("target", help="event folder to write")
+
+    p = add("import-organizers", cmd_import_organizers,
+            "copy the organizers of a past race, with their photos, into this event", folder=False)
+    p.add_argument("source", help="the past race: a GitHub repository (f1tenth/iv2027_race, its "
+                   "address, or just iv2027_race for one of f1tenth's), or a folder")
+    p.add_argument("dir", nargs="?", help="event folder (default: current directory)")
+    p.add_argument("--except", dest="exclude", action="append", default=[], metavar="NAME",
+                   help="leave this person out: full name, or a first or last name (repeatable)")
+    p.add_argument("--only", action="append", default=[], metavar="NAME",
+                   help="import only these people (repeatable)")
+    p.add_argument("--dry-run", action="store_true", help="list who would be imported; change nothing")
 
     p = add("manage", cmd_manage, "start the Event Manager and open the browser")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free port)")

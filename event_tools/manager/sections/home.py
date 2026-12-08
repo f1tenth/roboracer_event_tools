@@ -1,4 +1,5 @@
-"""Home: the race-format paragraph, the sponsors and the organizers."""
+"""Home: the hero video, the introduction, the race format and its picture, the sponsors
+and the organizers."""
 
 ID = "home"
 TITLE = "Home"
@@ -7,7 +8,13 @@ SCRIPT = "settings_form.js"
 HELP = "What the home page says about the race, and who sponsors and organizes it."
 
 FORM = [
-    ("Race format", ["home.format_text"]),
+    ("Hero", ["home.hero_video"]),
+    ("About the race", [
+        "home.intro",
+        "home.format_text",
+        {"key": "home.about_image", "folder": "images"},
+        "home.about_image_alt",
+    ]),
     ("Sponsors", [
         {"key": "home.sponsors", "item_label": "sponsor", "folder": "images/sponsors"},
     ]),

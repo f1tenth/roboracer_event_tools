@@ -161,9 +161,9 @@ def render_site(event: Event, stage: Path, warnings: list[str]) -> list[str]:
     for name in PUBLISHED_EVENT_DIRS:
         if event.path(name).is_dir():
             _copy_tree(event.path(name), stage / name, follow_links=False)
-    if not context["home"]["banner"]:
-        warnings.append(f"{BANNER_FILES[0]}: missing (or {BANNER_FILES[1]}); the home page's hero "
-                        "has no photo")
+    if not context["home"]["hero_image"]:
+        warnings.append(f"{BANNER_FILES[0]}: missing (or {BANNER_FILES[1]}), and the hero video is "
+                        "off (home.hero_video); the home page's hero has no photo")
     if context["rules"]["numbering_css"]:
         _write_text(stage / ctx_mod.NUMBERING_CSS, context["rules"]["numbering_css"])
     for name, html in pages.items():

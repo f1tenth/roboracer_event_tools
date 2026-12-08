@@ -15,7 +15,7 @@ a git submodule pinned to one commit.
 | `bracket.json` | the multi-car bracket and its results, once the bracket is set up |
 | `gallery.json` | the Photos page's photos and videos, when there are any |
 | `pages/` | the event's own pages in Markdown, such as `competition_rules.md` and `faq.md` |
-| `images/` | pictures, published as they are; `images/banner.jpg` (or `.png`) is the photo behind the home page's title, a plain photo with no logos on it |
+| `images/` | pictures, published as they are; `images/banner.jpg` (or `.png`) is the photo behind the home page's title when its hero video is off (`home.hero_video`), a plain photo with no logos on it |
 | `maps/` | track maps, published as they are |
 | `tracks/` | working files for planning the track: floor plans, designs, tube layouts; not published |
 | `private/` | names and emails: Google Form exports, certification decisions, exported emails; never published, kept out of git |

@@ -180,6 +180,9 @@ on every page, apart from these intended differences:
 8. **The conference logo** moved from below the race description into the home page's
    hero.
 9. **Typos** in the toolkit's own text are corrected (`CORRECTIONS` in `compare.py`).
+10. **The About page follows the IV 2027 race site:** a short introduction and a picture
+    of the car replace the long introduction and the FPV clip, and the section headings
+    lose their colons.
 
 ## The bracket and live results
 
@@ -384,13 +387,26 @@ every value.
 **The rules:**
 
 - No page fetches a font or any other asset from another host. Everything is bundled,
-  so the site and the manager look right with no network.
+  so the site and the manager look right with no network. The one exception is media in
+  the content: the home page's hero video streams roboracer.ai's clips from its media
+  storage (Cloudflare R2), over a bundled poster that shows with no network.
 - The site's layout follows roboracer.ai: an ink top bar with the wordmark, the event
   label and the page links; on the home page a dark hero (the event's photo under an ink
   overlay, an eyebrow line, a display heading); content on paper; an ink footer.
-- Logos are page elements, not baked into a picture. The hero's background is the
-  event's `images/banner.jpg` (or `.png`), a plain photo, and the conference logo is
-  shown as an image. The banner composer is gone with it: there is no `event-tools banner`
+- The About page (the home page) follows the IV 2027 race site
+  (iv2027-race.roboracer.ai): roboracer.ai's hero clips behind the title, the big
+  stacked RoboRacer logo above the conference logo, a short introduction in large type,
+  a picture of the car beside the race format, larger type throughout (IV's sizes: that
+  site's root is 18 px), and its labels in Red Hat Text. The top bar and footer stay as
+  on every page.
+- The hero video (`assets/js/hero.js`, ported from roboracer.ai's `HeroChapter.tsx` and
+  `lib/media.ts`) plays the same clips as roboracer.ai, in turn with a crossfade, and
+  picks each clip's encode (960 to 2560 px) for the screen and for the connection it
+  measures, stepping down after a stall. Reduced motion keeps the poster; a button
+  pauses it. `home.hero_video: false` shows the event's photo instead.
+- Logos are page elements, not baked into a picture. Without the video, the hero's
+  background is the event's `images/banner.jpg` (or `.png`), a plain photo, and the
+  conference logo is shown as an image. The banner composer is gone with it: there is no `event-tools banner`
   command, no `event.banner_logo_scale` setting and no banner section in the Event
   Manager, and the starter ships the plain photo.
 - The former site's theme, HTML5 UP's "Massively", is removed with its scripts and its

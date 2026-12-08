@@ -80,7 +80,9 @@ def test_example_static_files(built_example):
     for unpublished in ("event.json", "teams.json", "schedule.csv", "pages", "tracks", "private"):
         assert not (out / unpublished).exists(), unpublished
     hero = BeautifulSoup((out / "index.html").read_text(encoding="utf-8"), "html.parser").select_one(".hero__photo")
-    assert hero["src"] == "images/banner.jpg" and hero["alt"] == ""
+    assert hero["src"] == ctx_mod.HERO_POSTER and hero["alt"] == "" and (out / ctx_mod.HERO_POSTER).is_file()
+    for rel in ("assets/js/hero.js", "assets/roboracer/car.webp"):
+        assert (out / rel).is_file(), rel
 
 
 # Files and words of the HTML5 UP theme that the restyle removed (docs/design.md, "The brand layer").
@@ -209,8 +211,9 @@ def test_home_hero(built_example, built_starter):
     text = " ".join(hero.get_text(" ").split())
     assert "Nth RoboRacer Autonomous Racing Competition" in text and "CONF 2027" in text
     assert "Venue Name, City, Country" in text and "Month Day - Day 2027" in text
-    assert hero.select_one(".hero__photo")["src"] == "images/banner.jpg"
+    assert hero.select_one(".hero__photo")["src"] == ctx_mod.HERO_POSTER
     assert hero.select_one(".hero__logo") is None
+    assert hero.select_one('a.hero__roboracer[href="https://roboracer.ai/"] img')["src"] == ctx_mod.ASSETS["stacked_logo"]
 
 
 def test_pages_only_use_brand_colours_and_fonts():

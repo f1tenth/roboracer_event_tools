@@ -99,6 +99,11 @@ def test_toc_marker_and_flag_must_agree(starter_copy):
 
 def test_missing_banner_is_a_warning(starter_copy):
     (starter_copy / "images" / "banner.jpg").unlink()
+    # The hero video needs no photo
+    assert not found(load.check(starter_copy), "images/banner.jpg")
+    settings = json.loads((starter_copy / "event.json").read_text())
+    settings["home"]["hero_video"] = False
+    (starter_copy / "event.json").write_text(json.dumps(settings))
     problems = load.check(starter_copy)
     assert found(problems, "images/banner.jpg", level="warning", text="images/banner.png")
     assert errors(problems) == []

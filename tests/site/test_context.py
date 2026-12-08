@@ -256,10 +256,58 @@ def test_conference_logo(example_event, set_setting):
 def test_organizers(example_event, set_setting):
     rows = context(example_event)["home"]["organizer_rows"]
     assert [len(r) for r in rows] == [4, 4, 2]
-    assert "Organizers:" in pages(example_event)["index.html"]
+    assert ">Organizers</h2>" in pages(example_event)["index.html"]
     set_setting(example_event.settings, "organizers", [])
     assert context(example_event)["home"]["organizer_rows"] == []
-    assert "Organizers:" not in pages(example_event)["index.html"]
+    assert ">Organizers</h2>" not in pages(example_event)["index.html"]
+
+
+def test_hero_video(example_event, set_setting):
+    """By default the hero plays roboracer.ai's clips over their poster (hero.js)."""
+    home = context(example_event)["home"]
+    assert home["hero_image"] == ctx_mod.HERO_POSTER and home["hero_loop_from"] == 1
+    assert [len(clip) for clip in home["hero_clips"]] == [4, 2, 2, 2, 4]
+    assert all(s["src"].startswith(ctx_mod.HERO_MEDIA_BASE) and s["src"].endswith(".mp4")
+               for clip in home["hero_clips"] for s in clip)
+    s = page_soup(example_event, "index.html")
+    hero = s.select_one("section.hero")
+    assert "hero--video" in hero["class"] and len(hero.select(".hero__footage video")) == 2
+    clips = hero.select_one("template.hero__clips")
+    assert clips["data-loop-from"] == "1"
+    first = clips.select_one("div").select("source")
+    assert [(x["data-width"], x["data-mbps"], x["data-bytes"]) for x in first] == [
+        ("960", "1.56", "979877"), ("1280", "3.17", "1984079"), ("1920", "7.89", "4939005"),
+        ("2560", "11.39", "7132201")]
+    assert hero.select_one("button.hero__pause[hidden]") is not None
+    assert s.select_one(f'script[src="{ctx_mod.ASSETS["hero_js"]}"]') is not None
+    # Off: the photo, and no script
+    set_setting(example_event.settings, "home.hero_video", False)
+    s = page_soup(example_event, "index.html")
+    assert s.select_one(".hero__photo")["src"] == "images/banner.jpg"
+    assert s.select(".hero__footage, template.hero__clips, .hero__pause, .hero--video") == []
+    assert s.select_one(f'script[src="{ctx_mod.ASSETS["hero_js"]}"]') is None
+
+
+def test_intro_and_about_image(example_event, set_setting):
+    s = page_soup(example_event, "index.html")
+    intro = s.select_one("p.home-about__intro")
+    assert intro.strong.get_text() == "Fast cars, no drivers."
+    assert "race it at IROS 2026." in intro.get_text()
+    assert s.select_one(".home-about__media img")["src"] == "assets/roboracer/car.webp"
+    assert s.select(".home-kicker") == []   # no "About the race" line
+    set_setting(example_event.settings, "home.intro", "**Hello** {{ race_number }} race.")
+    set_setting(example_event.settings, "home.about_image", "images/IROS.png")
+    set_setting(example_event.settings, "home.about_image_alt", "The IROS logo")
+    s = page_soup(example_event, "index.html")
+    assert str(s.select_one("p.home-about__intro")) == (
+        '<p class="home-about__intro" data-compare="skip"><strong>Hello</strong> 31st race.</p>')
+    img = s.select_one(".home-about__media img")
+    assert (img["src"], img["alt"]) == ("images/IROS.png", "The IROS logo")
+    # A picture that is not a published file: the car, with a warning
+    set_setting(example_event.settings, "home.about_image", "images/missing.png")
+    ctx = context(example_event)
+    assert ctx["home"]["about_image"]["src"] == "assets/roboracer/car.webp"
+    assert any("home.about_image" in w for w in ctx["_warnings"])
 
 
 def test_sponsors(example_event, set_setting):
@@ -269,7 +317,7 @@ def test_sponsors(example_event, set_setting):
         ("https://tier4.co.jp/en/", "images/sponsors/tierIV.png", "TIER IV"),
         ("https://autoware.org/", "images/sponsors/autoware.png", "Autoware")]
     set_setting(example_event.settings, "home.sponsors", [])
-    assert "Sponsored By" not in pages(example_event)["index.html"]
+    assert "Sponsored by" not in pages(example_event)["index.html"]
 
 
 def test_venue_without_link(example_event, set_setting):

@@ -2,14 +2,38 @@
 {% from "_icons.html" import icon %}
 {% block title %}RoboRacer {{ site.conference }}{% endblock %}
 {% block band %}{% endblock %}
+{% block scripts %}
+{% if home.hero_clips %}
+	<script src="{{ site.assets.hero_js }}" defer></script>
+{% endif %}
+{% endblock %}
 {# The content mark sits on the hero's heading and on the body below it. Headings carry
    no id: the comparison with the old site checks heading ids. #}
 {% block main_attrs %}{% endblock %}
 
 {% block main %}
-		<section class="hero{% if not home.banner %} hero--plain{% endif %}">
-{% if home.banner %}
-			<img class="hero__photo" src="{{ home.banner }}" alt="" fetchpriority="high" />
+		<section class="hero{% if home.hero_clips %} hero--video{% endif %}{% if not home.hero_image %} hero--plain{% endif %}">
+{% if home.hero_image %}
+			<img class="hero__photo" src="{{ home.hero_image }}" alt="" fetchpriority="high" />
+{% endif %}
+{% if home.hero_clips %}
+{#- roboracer.ai's hero clips, played in turn over the poster (assets/js/hero.js). Each clip
+    lists its encodes; the script picks one for the screen and the connection. Inert
+    until the script reads it: a template is never rendered nor fetched. #}
+			<div class="hero__footage" aria-hidden="true">
+				<video class="hero__clip" muted playsinline preload="none" disablepictureinpicture></video>
+				<video class="hero__clip" muted playsinline preload="none" disablepictureinpicture></video>
+			</div>
+			<template class="hero__clips" data-loop-from="{{ home.hero_loop_from }}">
+{% for clip in home.hero_clips %}
+				<div>
+{% for s in clip %}
+					<source src="{{ s.src }}" type="video/mp4" data-width="{{ s.width }}" data-mbps="{{ s.mbps }}" data-bytes="{{ s.bytes }}" />
+{% endfor %}
+				</div>
+{% endfor %}
+			</template>
+			<button class="hero__pause" type="button" aria-pressed="false" hidden>{{ icon("pause", "icon-pause") }}{{ icon("play", "icon-play") }}<span class="visually-hidden">Pause the video</span></button>
 {% endif %}
 			<div class="container hero__inner">
 				<div class="hero__text">
@@ -36,33 +60,24 @@
 {% endif %}
 					</div>
 				</div>
+				<div class="hero__brand">
+					<a class="hero__roboracer" href="https://roboracer.ai/"><img src="{{ site.assets.stacked_logo }}" alt="RoboRacer: roboracer.ai" width="81" height="57" /></a>
 {% if home.logo %}
-				<a class="hero__logo logo-plate"{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %}><img src="{{ home.logo.src }}" alt="{{ site.conference }}" /></a>
+					<a class="hero__logo logo-plate"{% if home.logo.url %} href="{{ home.logo.url }}"{% endif %}><img src="{{ home.logo.src }}" alt="{{ site.conference }}" /></a>
 {% endif %}
+				</div>
 			</div>
 		</section>
-
-		<div class="container home-kicker">
-			<p class="eyebrow">About the race</p>
-		</div>
 
 		<div class="home-body" data-compare="content">
 
 			<section class="home-about container">
-				<p class="home-about__intro">RoboRacer Autonomous Racing is a semi-regular competition organized by an international
-					community of researchers, engineers, and autonomous systems enthusiasts. The teams
-					participating in {{ site.race_number }} RoboRacer Racing Competition at {{ site.conference }} will build a 1:10 scaled
-					autonomous
-					race car according to a given specification and write software for it to fulfill the
-					objectives for the competition: Don't crash and minimize laptime.</p>
+{#- The introduction and the picture are the IV 2027 design (tests/reference/compare.py,
+    intended difference 10). #}
+				<p class="home-about__intro" data-compare="skip">{{ home.intro | markdown_inline }}</p>
 
-				<figure class="home-about__media">
-					<video src="assets/roboracer/roboracer_fpv.mp4"
-						poster="assets/roboracer/roboracer_fpv.jpg" autoplay muted loop playsinline
-						controls preload="metadata">
-						Your browser does not support embedded video.
-						<a href="assets/roboracer/roboracer_fpv.mp4">Download the clip</a> instead.
-					</video>
+				<figure class="home-about__media" data-compare="skip">
+					<img src="{{ home.about_image.src }}" alt="{{ home.about_image.alt }}" loading="lazy" />
 				</figure>
 
 				<div class="home-about__text prose">
@@ -89,7 +104,7 @@
 {% if home.sponsors %}
 
 			<section class="home-section container">
-				<h2 class="section-label">Sponsored By:</h2>
+				<h2 class="section-label">Sponsored by</h2>
 				<ul class="sponsor-row">
 {% for sponsor in home.sponsors %}
 					<li><a class="sponsor-row__item"{% if sponsor.url %} href="{{ sponsor.url }}" target="_blank" rel="noopener"{% endif %}><img src="{{ sponsor.logo }}" alt="{{ sponsor.name }}" /></a></li>
@@ -100,7 +115,7 @@
 {% if home.organizer_rows %}
 
 			<section class="home-section container">
-				<h2 class="section-label">Organizers:</h2>
+				<h2 class="section-label">Organizers</h2>
 {#- Four to a row, as the old site had them: a row of photos, then a row of names. The
     grid in site.css lays each photo above its name. #}
 {% for row in home.organizer_rows %}

@@ -79,6 +79,9 @@
   /* Scrims: ink laid over a photo. The strong one is under text. */
   --rr-scrim-strong: #07070dd1;
   --rr-scrim-soft: #07070d40;
+  /* Lighter scrims over the hero video, the text kept legible by a shadow (IV 2027) */
+  --rr-scrim-medium: #07070d99;
+  --rr-scrim-light: #07070d66;
   /* Behind a dialog */
   --rr-backdrop: #07070d80;
 
@@ -86,6 +89,8 @@
   --rr-font-display: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
   --rr-font-text: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --rr-font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  /* The About page's labels (eyebrows, facts, titles) in place of the monospace (IV 2027) */
+  --rr-font-label: "Red Hat Text", "Manrope", ui-sans-serif, system-ui, sans-serif;
   --rr-font-emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   --rr-weight-regular: 400;
   --rr-weight-medium: 500;

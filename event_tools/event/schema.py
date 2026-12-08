@@ -91,7 +91,8 @@ SECTIONS: tuple[Section, ...] = (
     Section("event", "Event",
             "The conference that hosts the race, its venue, and how to reach the organizers."),
     Section("home", "Home page",
-            "The race-format paragraph and the sponsors shown on the home page."),
+            "The hero video, the introduction, the race-format text, its picture and the "
+            "sponsors shown on the home page."),
     Section("dates", "Dates",
             "The race day and how many days before it every other date falls. "
             "The timeline shows the dates computed from these."),
@@ -226,8 +227,21 @@ FIELDS: tuple[Field, ...] = tuple([
           "`docs/CNAME`; empty for none."),
 
     # home
+    Field("home.hero_video", "bool", True, "Hero video",
+          "Play roboracer.ai's hero clips behind the title, in the quality the visitor's "
+          "screen and connection can carry (from roboracer.ai's media storage); off: the "
+          "photo `images/banner.jpg` (or `.png`) instead."),
+    Field("home.intro", "markdown", "", "Introduction",
+          "The first sentences of the home page, in large type. Empty: \"**Fast cars, no "
+          "drivers.** Teams build a 1:10 scale autonomous race car, program it themselves "
+          "and race it at {{ conference }}. The goal is simple: be the fastest, and don't "
+          "crash.\""),
     Field("home.format_text", "markdown", "", "Race format",
-          "The paragraph about the race format on the home page."),
+          "The text about the race format on the home page, under the introduction."),
+    Field("home.about_image", "path", "", "Picture",
+          "Picture beside the race format, e.g. `images/car.png`. Empty: a RoboRacer car."),
+    Field("home.about_image_alt", "text", "", "Picture description",
+          "What the picture shows, for screen readers."),
     Field("home.sponsors", "list", [], "Sponsors",
           "Logos shown under \"Sponsored By\" on the home page; none hides the section.",
           item=_SPONSOR_ITEM),
@@ -407,7 +421,8 @@ FILES = (
     ("gallery.json", "photos and videos of the Photos page (optional)"),
     ("pages/*.md", "the event's own pages, e.g. `competition_rules.md` and `faq.md`"),
     ("images/, maps/", "published as they are; `images/banner.jpg` (or `images/banner.png`) is "
-                       "the photo behind the home page's hero: a plain photo, no logos on it"),
+                       "the photo behind the home page's hero when the hero video is off "
+                       "(`home.hero_video`): a plain photo, no logos on it"),
     ("private/", "never published: `certification.json`, form exports, emails"),
     ("tracks/", "working files for planning the track, not published"),
     ("docs/", "the built site, output of `event-tools build`"),

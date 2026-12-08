@@ -12,7 +12,7 @@ An event is a folder. Every tool of the toolkit reads and writes files in it, an
 | `bracket.json` | bracket format, seeds, timing, results source and results (optional) |
 | `gallery.json` | photos and videos of the Photos page (optional) |
 | `pages/*.md` | the event's own pages, e.g. `competition_rules.md` and `faq.md` |
-| `images/, maps/` | published as they are; `images/banner.jpg` (or `images/banner.png`) is the photo behind the home page's hero: a plain photo, no logos on it |
+| `images/, maps/` | published as they are; `images/banner.jpg` (or `images/banner.png`) is the photo behind the home page's hero when the hero video is off (`home.hero_video`): a plain photo, no logos on it |
 | `private/` | never published: `certification.json`, form exports, emails |
 | `tracks/` | working files for planning the track, not published |
 | `docs/` | the built site, output of `event-tools build` |
@@ -52,11 +52,15 @@ The conference that hosts the race, its venue, and how to reach the organizers.
 
 ### `home`: Home page
 
-The race-format paragraph and the sponsors shown on the home page.
+The hero video, the introduction, the race-format text, its picture and the sponsors shown on the home page.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `home.format_text` | markdown | (empty) | **Race format.** The paragraph about the race format on the home page. |
+| `home.hero_video` | bool | `true` | **Hero video.** Play roboracer.ai's hero clips behind the title, in the quality the visitor's screen and connection can carry (from roboracer.ai's media storage); off: the photo `images/banner.jpg` (or `.png`) instead. |
+| `home.intro` | markdown | (empty) | **Introduction.** The first sentences of the home page, in large type. Empty: "**Fast cars, no drivers.** Teams build a 1:10 scale autonomous race car, program it themselves and race it at {{ conference }}. The goal is simple: be the fastest, and don't crash." |
+| `home.format_text` | markdown | (empty) | **Race format.** The text about the race format on the home page, under the introduction. |
+| `home.about_image` | path | (empty) | **Picture.** Picture beside the race format, e.g. `images/car.png`. Empty: a RoboRacer car. |
+| `home.about_image_alt` | text | (empty) | **Picture description.** What the picture shows, for screen readers. |
 | `home.sponsors` | list | `[]` | **Sponsors.** Logos shown under "Sponsored By" on the home page; none hides the section. |
 
 Each element of `home.sponsors`:

@@ -63,11 +63,46 @@ ASSETS = {
     "site_js": "assets/js/site.js",
     "gallery_css": "assets/css/gallery.css",
     "gallery_js": "assets/js/gallery.js",
+    "hero_js": "assets/js/hero.js",
     "wordmark": f"{BRAND_HREF}/logo/{brand.LOGOS['wordmark-on-dark']}",
+    "stacked_logo": f"{BRAND_HREF}/logo/{brand.LOGOS['stacked-on-dark']}",
     "favicon_svg": f"{BRAND_HREF}/logo/{brand.LOGOS['favicon']}",
     "favicon_ico": FAVICON_ICO,
 }
 TO_BE_ANNOUNCED = "To be announced"
+
+# The home page's hero video: the clip cycle of roboracer.ai's landing page
+# (f1tenth/roboracer-site, src/pages/Landing.tsx, HERO_VIDEO), played from the same
+# Cloudflare R2 bucket: the FPV lap's first 5 s once, then three race cuts and the rest
+# of the lap, over and over from the first race cut (HERO_LOOP_FROM). Each clip lists its
+# encodes as (file, width in px, average Mbit/s, bytes); assets/js/hero.js picks one per
+# clip for the screen and the measured connection, as roboracer.ai does. The poster is
+# the first clip's first frame, so the video starts without a jump.
+HERO_MEDIA_BASE = "https://pub-1174c726236842f08529a0a5cc0c68fb.r2.dev/media/hero/"
+HERO_CLIPS = (
+    (("hero-fpv-v3-start-960.mp4", 960, 1.56, 979877),
+     ("hero-fpv-v3-start-1280.mp4", 1280, 3.17, 1984079),
+     ("hero-fpv-v3-start-1920.mp4", 1920, 7.89, 4939005),
+     ("hero-fpv-v3-start-2560.mp4", 2560, 11.39, 7132201)),
+    (("hero-race-01-960.mp4", 960, 1.94, 2687154),
+     ("hero-race-01-1920.mp4", 1920, 6.56, 9082061)),
+    (("hero-race-02-960.mp4", 960, 2.07, 3384069),
+     ("hero-race-02-1920.mp4", 1920, 7.32, 11952683)),
+    (("hero-race-03-960.mp4", 960, 1.56, 1182659),
+     ("hero-race-03-1920.mp4", 1920, 5.67, 4305272)),
+    (("hero-fpv-v3-rest-960.mp4", 960, 1.74, 6433173),
+     ("hero-fpv-v3-rest-1280.mp4", 1280, 3.49, 12887260),
+     ("hero-fpv-v3-rest-1920.mp4", 1920, 8.63, 31871819),
+     ("hero-fpv-v3-rest-2560.mp4", 2560, 12.26, 45254937)),
+)
+HERO_LOOP_FROM = 1
+HERO_POSTER = "assets/roboracer/hero-poster.webp"
+# The home page's introduction when home.intro is empty, and the picture beside the race
+# description when home.about_image is (IV 2027's design).
+DEFAULT_INTRO = ("**Fast cars, no drivers.** Teams build a 1:10 scale autonomous race car, "
+                 "program it themselves and race it at {{ conference }}. The goal is simple: "
+                 "be the fastest, and don't crash.")
+DEFAULT_ABOUT_IMAGE = ("assets/roboracer/car.webp", "A RoboRacer car")
 
 # Navigation: (section, label, address). A page's section marks its item active.
 NAV = (
@@ -264,9 +299,20 @@ def home_context(event: Event, warnings: list[str]) -> dict:
         person["profile_url"] = safe_url(o.get("profile_url"), f"{where}.profile_url", warnings)
         organizers.append(person)
     sim_on = sim.get("enabled") is True
+    video = home.get("hero_video") is not False
+    about_image = published_image(event, home.get("about_image"), "event.json: home.about_image", warnings)
+    intro = _text(home.get("intro")) or DEFAULT_INTRO
     return {
         # The hero's photo: images/banner.jpg, or images/banner.png ("" for none).
         "banner": banner_file(event.dir),
+        # Behind the hero's text: the poster under roboracer.ai's clips, or the photo.
+        "hero_image": HERO_POSTER if video else banner_file(event.dir),
+        "hero_clips": ([[{"src": HERO_MEDIA_BASE + f, "width": w, "mbps": m, "bytes": b}
+                         for f, w, m, b in clip] for clip in HERO_CLIPS] if video else []),
+        "hero_loop_from": HERO_LOOP_FROM,
+        "intro": markdown_text(intro, "event.json: home.intro", warnings),
+        "about_image": ({"src": about_image, "alt": _text(home.get("about_image_alt"))} if about_image
+                        else {"src": DEFAULT_ABOUT_IMAGE[0], "alt": DEFAULT_ABOUT_IMAGE[1]}),
         "format_text": markdown_text(home.get("format_text"), "event.json: home.format_text", warnings),
         "sim": ({"edition": _text(sim.get("edition")),
                  "website_url": safe_url(sim.get("website_url"), "event.json: sim_racing.website_url",
@@ -590,13 +636,42 @@ def gallery_context(event: Event, warnings: list[str] | None = None) -> dict:
     }
 
 
+RULES_SUBMODULE = "event_tools/site/rules"   # its path in the toolkit repository
+FETCH_RULES_COMMAND = "git submodule update --init --recursive"
+
+
+def fetch_rules() -> None:
+    """Check out the rules submodule when it was never fetched.
+
+    An event repository cloned without `--recursive`, or one whose toolkit was added with
+    `git submodule add` alone, has the toolkit but an empty rules folder, and the Rules
+    page then shows only a link to the rules repository. Checking the submodule out at
+    the commit the toolkit pins leaves the toolkit's `git status` clean. Only the real
+    submodule folder, empty, in a toolkit that is a git checkout, is fetched; failures
+    (offline, no git) are left to the caller's warning.
+    """
+    toolkit = SITE_DIR.parents[1]
+    if (RULES_DIR != SITE_DIR / "rules" or not RULES_DIR.is_dir() or any(RULES_DIR.iterdir())
+            or not (toolkit / ".git").exists()):
+        return
+    try:
+        subprocess.run(["git", "-C", str(toolkit), "submodule", "update", "--init", RULES_SUBMODULE],
+                       capture_output=True, timeout=120, check=False)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def rules_context(warnings: list[str]) -> dict:
     path = RULES_DIR / RULES_TEXT
+    if not path.is_file():
+        fetch_rules()
     try:
         text = path.read_text(encoding="utf-8")
     except OSError:
-        warnings.append(f"rules: {RULES_TEXT} not found (is the rules submodule checked out?); "
-                        "the Rules page links to the rules repository instead")
+        warnings.append(f"rules: {RULES_TEXT} not found, so the Rules page shows NO rules, only a "
+                        "link to the rules repository. The toolkit's rules submodule is not checked "
+                        f"out: run `git -C roboracer_event_tools {FETCH_RULES_COMMAND}` in the event "
+                        "folder, then build again")
         return {"markdown": "", "offset": RULES_HEADING_OFFSET, "version": "",
                 "repo_url": RULES_REPO_URL}
     # Drop the "# RoboRacer Rules" title line; the page has its own title.

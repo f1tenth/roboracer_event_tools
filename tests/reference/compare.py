@@ -27,6 +27,10 @@ former site"):
 8. On the home page the conference logo moved from below the race description into
    the hero, which is outside the compared content.
 9. Corrections of typos in the toolkit's own text, listed in CORRECTIONS.
+10. The home page follows the IV 2027 race site's About page: a short introduction and
+    a picture of the car (marked `data-compare="skip"`) take the place of the long
+    introduction and the FPV clip, and the section headings lose their colons
+    ("Organizers", "Sponsored by").
 
 What is compared, page by page: the title, the visible words, the headings (level,
 anchor id, text) and the links and media addresses, in document order.
@@ -104,6 +108,17 @@ def strip_reference(soup: BeautifulSoup, page: str) -> None:
     if page == "index.html":
         for link in soup.select("a.image.main"):  # the conference logo (intended difference 8)
             link.decompose()
+        # The introduction and the clip beside it (intended difference 10)
+        for p in soup.select("#main header.major left > p"):
+            if "semi-regular competition" in p.get_text():
+                p.find_parent("left").decompose()
+                break
+        for video in soup.select("#main header.major center > video"):
+            video.find_parent("center").decompose()
+        for h in soup.select("#main h2"):
+            text = h.get_text().strip()
+            if text in ("Organizers:", "Sponsored By:"):
+                h.string = text.rstrip(":")
     if page == "results.html":
         for table in soup.select("table.results-table"):
             wrapper = table.find_parent("div", class_="table-wrapper")
